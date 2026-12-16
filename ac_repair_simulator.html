@@ -1,0 +1,2635 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AC Repair Simulator</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --font-ar: 'Cairo', 'Inter', sans-serif;
+      --font-en: 'Inter', 'Cairo', sans-serif;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: #0b1120;
+      color: #f8fafc;
+      font-family: var(--font-ar);
+      user-select: none;
+    }
+    html[dir="ltr"] body { font-family: var(--font-en); }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+    }
+    canvas { display: block; width: 100%; height: 100%; outline: none; }
+    .glass {
+      background: rgba(15, 23, 42, 0.84);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .glass-light {
+      background: rgba(30, 41, 59, 0.68);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .tool-btn {
+      transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    .tool-btn:hover:not(:disabled) { transform: translateY(-3px); }
+    .tool-btn.active {
+      border-color: #38bdf8;
+      background: rgba(14, 165, 233, 0.28);
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.35);
+      transform: translateY(-4px);
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.5); }
+      50% { box-shadow: 0 0 22px 4px rgba(56, 189, 248, 0.35); }
+    }
+    .pulse-glow { animation: pulseGlow 2.2s infinite; }
+
+    @keyframes pausePopIn {
+      0% { opacity: 0; transform: scale(0.86) translateY(16px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    @keyframes pauseFadeBg {
+      0% { opacity: 0; backdrop-filter: blur(0px); }
+      100% { opacity: 1; backdrop-filter: blur(10px); }
+    }
+    .pause-bg-anim { animation: pauseFadeBg 0.25s ease forwards; }
+    .pause-card-anim { animation: pausePopIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+    .speech-bubble::after {
+      content: '';
+      position: absolute;
+      bottom: -10px;
+      left: 50%;
+      transform: translateX(-50%);
+      border-width: 10px 10px 0;
+      border-style: solid;
+      border-color: rgba(255, 255, 255, 0.96) transparent transparent transparent;
+    }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: rgba(15,23,42,0.4); }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(100,116,139,0.6); border-radius: 999px; }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Hover Tooltip in 3D Repair -->
+  <div id="hover-tooltip" class="fixed z-20 pointer-events-none hidden px-3 py-1.5 rounded-lg glass text-xs font-bold text-sky-200 shadow-lg whitespace-nowrap"></div>
+
+  <!-- Toast Notification -->
+  <div id="toast-box" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col gap-2 items-center"></div>
+
+  <!-- ==================== 3D CUSTOMER SPEECH BUBBLE OVERLAY ==================== -->
+  <div id="customer-bubble-wrap" class="fixed z-30 hidden -translate-x-1/2 -translate-y-full pb-3 w-72 sm:w-80 pointer-events-auto">
+    <div class="speech-bubble relative bg-white/95 text-slate-900 rounded-2xl p-4 shadow-2xl border-2 border-sky-400">
+      <div class="flex items-center justify-between mb-1.5">
+        <span id="bubble-customer-name" class="text-xs font-black text-sky-700 flex items-center gap-1"></span>
+        <span id="bubble-mood" class="text-base">🥵</span>
+      </div>
+      <p id="bubble-message-text" class="text-xs sm:text-sm font-bold text-slate-800 leading-relaxed mb-3"></p>
+      <div class="flex gap-2">
+        <button id="btn-bubble-action" class="flex-1 py-2 px-3 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-black text-xs cursor-pointer transition"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 3D CUTSCENE OVERLAY ==================== -->
+  <div id="screen-cutscene" class="fixed inset-0 z-30 hidden flex-col justify-between pointer-events-none">
+    <div class="h-14 sm:h-16 bg-black/95 flex items-center justify-end px-4 sm:px-6 pointer-events-auto">
+      <button id="btn-cutscene-skip" class="px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-bold cursor-pointer transition" data-i18n="btnSkip">
+        تخطي المشهد ⏭
+      </button>
+    </div>
+    <div class="h-24 sm:h-28 bg-black/95 flex items-center justify-center px-6 text-center">
+      <p id="cutscene-subtitle" class="text-sm sm:text-lg font-bold text-amber-100 max-w-2xl leading-relaxed"></p>
+    </div>
+  </div>
+
+  <!-- ==================== FIRST-TIME AGE SELECTION MODAL ==================== -->
+  <div id="modal-age" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md">
+    <div class="w-full max-w-md glass rounded-3xl p-6 sm:p-8 shadow-2xl border border-sky-400/35 text-center">
+      <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-sky-500/20 border border-sky-400/40 text-3xl mb-3">🪪</div>
+      <h2 class="text-2xl font-black text-white mb-2" data-i18n="ageTitle">تحديد عمر اللاعب</h2>
+      <p class="text-xs sm:text-sm text-slate-300 mb-5" data-i18n="ageSubtitle">يُطلب هذا الإعداد مرة واحدة فقط عند دخولك الأول لتخصيص تجربتك في الدردشة واللعب.</p>
+
+      <div class="glass-light rounded-2xl p-4 mb-5">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-slate-300" data-i18n="ageLabel">العمر:</span>
+          <span id="age-display" class="text-2xl font-black text-sky-300">18</span>
+        </div>
+        <input id="age-slider" type="range" min="6" max="80" value="18" class="w-full accent-sky-400 cursor-pointer" />
+        <div class="grid grid-cols-3 gap-2 mt-3">
+          <button data-age="10" class="age-preset py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold cursor-pointer">6 - 12</button>
+          <button data-age="15" class="age-preset py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold cursor-pointer">13 - 17</button>
+          <button data-age="21" class="age-preset py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold cursor-pointer">18+</button>
+        </div>
+      </div>
+
+      <button id="btn-age-confirm" class="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-slate-950 font-black text-base cursor-pointer transition" data-i18n="ageConfirm">
+        تأكيد والدخول للعبة ✓
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== MAIN MENU ==================== -->
+  <div id="screen-menu" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-gradient-to-b from-slate-950/70 via-slate-900/50 to-slate-950/85">
+    <div class="w-full max-w-lg glass rounded-3xl p-6 sm:p-8 shadow-2xl border border-sky-500/25">
+      <div class="flex items-center justify-between gap-2 mb-5">
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-bold">
+          <span>❄️</span> <span data-i18n="versionBadge">محاكاة ثلاثية الأبعاد</span>
+        </span>
+        <div class="flex items-center gap-2">
+          <button id="btn-menu-sound" class="px-3 py-1.5 rounded-xl glass-light hover:bg-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+            <span id="sound-icon-menu">🔊</span>
+            <span data-i18n="soundLabel">الصوت</span>
+          </button>
+          <button id="btn-menu-lang" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-xs font-extrabold cursor-pointer">
+            English / عربي
+          </button>
+        </div>
+      </div>
+
+      <div class="text-center mb-6">
+        <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-sky-400 to-cyan-600 text-3xl shadow-lg shadow-sky-500/30 mb-3">
+          🚐
+        </div>
+        <h1 class="text-3xl sm:text-4xl font-black tracking-tight text-white mb-1">AC Repair Simulator</h1>
+        <p class="text-slate-300 text-sm" data-i18n="menuSubtitle">قُد شاحنتك في المدينة، تعاون أونلاين، وأصلح المكيفات!</p>
+      </div>
+
+      <div class="flex flex-col gap-2.5">
+        <button id="btn-continue" class="hidden w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-lg shadow-lg shadow-emerald-500/25 transition cursor-pointer pulse-glow" data-i18n="btnContinue">
+          إكمال اللعب من حيث توقفت ▶
+        </button>
+
+        <button id="btn-new-game" class="w-full py-3 px-6 rounded-2xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-slate-950 font-black text-base shadow-lg shadow-sky-500/25 transition cursor-pointer" data-i18n="btnNewGame">
+          بدء لعبة جديدة (فردي) 🚐
+        </button>
+
+        <button id="btn-online-mode" class="w-full py-3 px-6 rounded-2xl bg-gradient-to-r from-violet-500 to-fuchsia-500 hover:from-violet-400 hover:to-fuchsia-400 text-white font-black text-base shadow-lg shadow-violet-500/25 transition cursor-pointer flex items-center justify-center gap-2">
+          <span>🌐</span> <span data-i18n="btnOnlineMode">طور الأونلاين التعاوني (Co-op)</span>
+        </button>
+
+        <!-- Graphics Settings Card -->
+        <div class="glass-light rounded-2xl p-3.5 mt-1.5">
+          <div class="flex items-center justify-between mb-2.5">
+            <span class="text-xs sm:text-sm font-bold text-slate-200 flex items-center gap-2">
+              <span>⚙️</span> <span data-i18n="graphicsTitle">إعدادات الرسوميات</span>
+            </span>
+            <span id="gfx-current-badge" class="text-xs font-bold text-sky-300"></span>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <button data-gfx="low" class="gfx-btn py-1.5 rounded-xl text-xs font-bold border border-slate-600/60 bg-slate-800/70 hover:bg-slate-700 cursor-pointer" data-i18n="gfxLow">منخفضة</button>
+            <button data-gfx="medium" class="gfx-btn py-1.5 rounded-xl text-xs font-bold border border-slate-600/60 bg-slate-800/70 hover:bg-slate-700 cursor-pointer" data-i18n="gfxMed">متوسطة</button>
+            <button data-gfx="high" class="gfx-btn py-1.5 rounded-xl text-xs font-bold border border-slate-600/60 bg-slate-800/70 hover:bg-slate-700 cursor-pointer" data-i18n="gfxHigh">عالية</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== ONLINE CO-OP LOBBY MODAL ==================== -->
+  <div id="modal-online" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+    <div class="w-full max-w-md glass rounded-3xl p-6 shadow-2xl border border-violet-400/40">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-xl font-black text-white flex items-center gap-2">
+          <span>🌐</span> <span data-i18n="onlineLobbyTitle">غرفة التعاون أونلاين</span>
+        </h3>
+        <button id="btn-close-online" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold cursor-pointer">✕</button>
+      </div>
+      <p class="text-xs text-slate-300 mb-3" data-i18n="onlineLobbyDesc">العب أونلاين حقيقياً عبر الإنترنت مع أصدقائك! أنشئ غرفة وشارك الكود، أو أدخل كود صديقك للانضمام.</p>
+
+      <div class="mb-3">
+        <label class="block text-[11px] font-bold text-slate-400 mb-1" data-i18n="playerNameLabel">اسمك:</label>
+        <input id="online-player-name" type="text" maxlength="16" value="فني_1" class="w-full bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none focus:border-violet-400" />
+      </div>
+
+      <!-- Host / Join Controls -->
+      <div class="grid grid-cols-1 gap-2.5 mb-3">
+        <div class="glass-light rounded-2xl p-3 border border-violet-400/30">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <span class="text-xs font-bold text-violet-200" data-i18n="roomCodeLabel">كود الغرفة:</span>
+            <div class="flex items-center gap-1.5">
+              <span id="online-room-code" class="px-2.5 py-1 rounded-lg bg-violet-500/25 text-violet-200 font-black text-xs tracking-widest">----</span>
+              <button id="btn-copy-code" class="px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-[10px] font-bold text-white cursor-pointer" data-i18n="btnCopy">نسخ</button>
+            </div>
+          </div>
+          <button id="btn-host-room" class="w-full py-2 rounded-xl bg-violet-500 hover:bg-violet-400 text-white font-black text-xs cursor-pointer transition" data-i18n="btnHostRoom">
+            إنشاء غرفة أونلاين جديدة 🌐
+          </button>
+        </div>
+
+        <div class="glass-light rounded-2xl p-3 border border-sky-400/30">
+          <div class="flex gap-2">
+            <input id="join-code-input" type="text" maxlength="6" placeholder="1234" class="flex-1 bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-2 text-xs font-black text-white tracking-widest text-center outline-none focus:border-sky-400" />
+            <button id="btn-join-room" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs cursor-pointer transition" data-i18n="btnJoinRoom">
+              انضمام 🔗
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-light rounded-2xl p-3 mb-4">
+        <div class="flex items-center justify-between text-[11px] font-bold text-slate-400 mb-1.5">
+          <span data-i18n="teammatesLabel">حالة الاتصال والفريق:</span>
+          <span id="online-conn-status" class="text-amber-300">جاهز</span>
+        </div>
+        <div id="online-peers-list" class="flex flex-col gap-1 text-xs text-slate-200"></div>
+      </div>
+
+      <button id="btn-start-online" class="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-sm cursor-pointer transition" data-i18n="btnJoinCoop">
+        دخول المدينة الأونلاين 🚀
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== LOADING SCREEN WITH TIPS ==================== -->
+  <div id="screen-loading" class="fixed inset-0 z-50 flex flex-col items-center justify-center p-6 bg-slate-950">
+    <div class="w-full max-w-md text-center">
+      <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-3xl animate-bounce">
+        ❄️
+      </div>
+      <h2 class="text-2xl font-black text-white mb-1">AC Repair Simulator</h2>
+      <p id="loading-status" class="text-sky-300 text-sm font-semibold mb-5">جاري تحميل المدينة ثلاثية الأبعاد...</p>
+
+      <div class="w-full h-3.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700 mb-6">
+        <div id="loading-bar" class="h-full bg-gradient-to-r from-sky-400 to-cyan-400 transition-all duration-150" style="width: 0%"></div>
+      </div>
+
+      <div class="glass rounded-2xl p-4 border border-amber-400/25 text-start">
+        <div class="text-xs font-extrabold text-amber-300 uppercase tracking-wider mb-1 flex items-center gap-1.5">
+          <span>💡</span> <span data-i18n="tipHeader">نصيحة التحكم</span>
+        </div>
+        <p id="loading-tip-text" class="text-sm text-slate-200 leading-relaxed font-medium"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== GAMEPLAY HUD ==================== -->
+  <div id="screen-hud" class="fixed inset-0 z-10 hidden pointer-events-none">
+    <!-- Top Bar -->
+    <div class="p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2 pointer-events-auto">
+      <div class="flex items-center gap-2">
+        <button id="btn-pause" class="px-3 py-2 rounded-xl glass hover:bg-slate-800 text-xs font-black cursor-pointer flex items-center gap-1.5 border border-slate-600/60">
+          <span>⏸</span> <span class="hidden sm:inline" data-i18n="btnPause">إيقاف</span>
+        </button>
+        <div class="px-3 py-2 rounded-xl glass flex items-center gap-1.5 border border-emerald-400/30">
+          <span class="text-sm">💵</span>
+          <span id="hud-money" class="text-emerald-300 font-black text-xs sm:text-sm">$0</span>
+        </div>
+        <div class="px-2.5 py-2 rounded-xl glass flex items-center gap-1.5 border border-sky-400/25">
+          <span class="text-sm">⭐</span>
+          <span id="hud-rep" class="text-sky-300 font-bold text-xs sm:text-sm">0</span>
+        </div>
+        <span id="hud-coop-badge" class="hidden px-2.5 py-1.5 rounded-xl bg-violet-500/25 border border-violet-400/50 text-violet-200 text-[11px] font-black">
+          🌐 Co-op
+        </span>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <!-- Mic & Chat Controls (for Online Co-op) -->
+        <button id="btn-mic-toggle" class="hidden px-2.5 py-2 rounded-xl glass hover:bg-slate-800 text-xs font-bold cursor-pointer items-center gap-1 border border-slate-600">
+          <span id="mic-icon">🎙️</span>
+          <span id="mic-status" class="hidden sm:inline text-[11px]"></span>
+        </button>
+        <button id="btn-chat-toggle" class="hidden px-2.5 py-2 rounded-xl glass hover:bg-slate-800 text-xs font-bold cursor-pointer items-center gap-1 border border-violet-400/40 text-violet-200">
+          <span>💬</span> <span class="hidden sm:inline" data-i18n="btnChat">الشات</span>
+        </button>
+
+        <button id="btn-cam-mode" class="px-3 py-2 rounded-xl glass hover:bg-slate-800 text-xs font-bold cursor-pointer flex items-center gap-1.5 border border-sky-400/30">
+          <span>📷</span> <span id="cam-mode-label" class="hidden sm:inline"></span>
+        </button>
+        <button id="btn-open-phone" class="relative px-3 py-2 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/50 text-sky-200 text-xs font-extrabold cursor-pointer flex items-center gap-1">
+          <span>📱</span> <span class="hidden sm:inline" data-i18n="btnPhone">الجوال</span>
+          <span id="phone-badge" class="hidden -top-1.5 -right-1.5 absolute w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center animate-bounce">1</span>
+        </button>
+        <button id="btn-open-shop" class="px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 text-xs font-extrabold cursor-pointer flex items-center gap-1">
+          <span>🛒</span> <span class="hidden sm:inline" data-i18n="btnShop">المتجر</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ONLINE CO-OP CHAT DRAWER -->
+    <div id="coop-chat-box" class="hidden fixed top-16 end-3 sm:end-4 w-64 sm:w-72 glass rounded-2xl p-3 pointer-events-auto shadow-2xl border border-violet-400/35 flex-col gap-2 z-20">
+      <div class="flex items-center justify-between text-xs font-black text-violet-200">
+        <span>💬 <span data-i18n="chatHeader">دردشة الفريق</span></span>
+        <button id="btn-chat-close" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+      <div id="chat-messages" class="h-36 overflow-y-auto custom-scroll flex flex-col gap-1.5 text-[11px] pr-1"></div>
+      <form id="chat-form" class="flex gap-1.5">
+        <input id="chat-input" type="text" maxlength="80" class="flex-1 bg-slate-900/90 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white outline-none focus:border-violet-400" placeholder="..." />
+        <button type="submit" class="px-3 py-1.5 rounded-xl bg-violet-500 hover:bg-violet-400 text-white text-xs font-black cursor-pointer">➤</button>
+      </form>
+    </div>
+
+    <!-- CITY MODE: GPS & Driving HUD -->
+    <div id="city-hud" class="contents">
+      <div id="gps-banner" class="mx-3 sm:mx-4 mt-1 w-64 sm:w-72 glass rounded-2xl p-3.5 pointer-events-auto shadow-xl border border-sky-400/30">
+        <div class="text-[11px] font-bold text-sky-300 mb-1 flex items-center gap-1.5">
+          <span>📍</span> <span data-i18n="gpsTitle">نظام التوجيه (GPS)</span>
+        </div>
+        <div id="gps-status-text" class="text-xs sm:text-sm font-bold text-white leading-snug"></div>
+        <div id="gps-dist-text" class="text-xs font-black text-amber-300 mt-1"></div>
+        <div class="mt-2 pt-2 border-t border-slate-700/70 flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold text-slate-300">🚐 <span id="van-hp-text">100%</span></span>
+          <button id="btn-fix-van" class="hidden px-2 py-0.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/40 text-amber-200 text-[10px] font-black cursor-pointer" data-i18n="btnFixVan">إصلاح ($15)</button>
+        </div>
+      </div>
+
+      <!-- On-screen Driving Controls -->
+      <div class="fixed bottom-4 left-4 right-4 flex items-end justify-between pointer-events-none">
+        <div class="pointer-events-auto glass rounded-2xl p-2 flex gap-2">
+          <button id="drive-left" class="w-12 h-12 rounded-xl bg-slate-800/80 active:bg-sky-500 text-xl font-black cursor-pointer">◀</button>
+          <button id="drive-right" class="w-12 h-12 rounded-xl bg-slate-800/80 active:bg-sky-500 text-xl font-black cursor-pointer">▶</button>
+        </div>
+        <div class="hidden sm:block px-3 py-1.5 rounded-xl glass text-[11px] font-bold text-slate-300" data-i18n="driveHint">
+          القيادة: WASD أو الأسهم • الكاميرا: C • إيقاف: ESC
+        </div>
+        <div class="pointer-events-auto glass rounded-2xl p-2 flex gap-2">
+          <button id="drive-down" class="w-12 h-12 rounded-xl bg-slate-800/80 active:bg-rose-500 text-xl font-black cursor-pointer">▼</button>
+          <button id="drive-up" class="w-12 h-12 rounded-xl bg-slate-800/80 active:bg-emerald-500 text-xl font-black cursor-pointer">▲</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- REPAIR MODE: Task Checklist & Tools Dock -->
+    <div id="repair-hud" class="hidden">
+      <div id="task-panel" class="mx-3 sm:mx-4 mt-1 w-64 sm:w-72 glass rounded-2xl p-3.5 pointer-events-auto shadow-xl">
+        <div class="flex items-center justify-between mb-2">
+          <div>
+            <div id="job-title-hud" class="text-sm font-black text-white"></div>
+            <div id="job-reward-hud" class="text-xs font-bold text-emerald-300"></div>
+          </div>
+          <button id="btn-cam-reset" class="px-2 py-1 rounded-lg bg-slate-700/70 hover:bg-slate-600 text-[11px] font-bold cursor-pointer" data-i18n="btnCamReset">🎥 إعادة</button>
+        </div>
+        <div class="text-[11px] font-bold text-slate-400 mb-1.5" data-i18n="faultsHeader">الأعطال المطلوب إصلاحها:</div>
+        <div id="faults-list" class="flex flex-col gap-1.5 text-xs"></div>
+
+        <div id="action-progress-wrap" class="hidden mt-3 pt-2.5 border-t border-slate-700/70">
+          <div class="flex justify-between text-[11px] font-bold mb-1">
+            <span id="action-progress-label" class="text-sky-300"></span>
+            <span id="action-progress-val" class="text-white">0%</span>
+          </div>
+          <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div id="action-progress-bar" class="h-full bg-sky-400 transition-all duration-100" style="width:0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile Touch Orbit/Zoom Controls during Repair -->
+      <div class="fixed bottom-24 end-3 flex flex-col gap-1.5 pointer-events-auto sm:hidden">
+        <div class="glass rounded-xl p-1 flex gap-1">
+          <button id="rep-rot-l" class="w-9 h-9 rounded-lg bg-slate-800 active:bg-sky-500 text-sm font-black">↺</button>
+          <button id="rep-rot-r" class="w-9 h-9 rounded-lg bg-slate-800 active:bg-sky-500 text-sm font-black">↻</button>
+        </div>
+        <div class="glass rounded-xl p-1 flex gap-1">
+          <button id="rep-zoom-in" class="w-9 h-9 rounded-lg bg-slate-800 active:bg-sky-500 text-sm font-black">+</button>
+          <button id="rep-zoom-out" class="w-9 h-9 rounded-lg bg-slate-800 active:bg-sky-500 text-sm font-black">-</button>
+        </div>
+      </div>
+
+      <!-- Bottom Tools Dock -->
+      <div class="fixed bottom-3 left-1/2 -translate-x-1/2 w-[96%] max-w-2xl pointer-events-auto">
+        <div id="tools-dock" class="glass rounded-2xl p-2 flex items-center justify-start sm:justify-center gap-2 overflow-x-auto custom-scroll shadow-2xl"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== ANIMATED PAUSE MODAL ==================== -->
+  <div id="modal-pause" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/75 pause-bg-anim">
+    <div id="pause-card" class="w-full max-w-md glass rounded-3xl p-6 sm:p-7 shadow-2xl border border-sky-400/35 pause-card-anim">
+      <div class="text-center mb-5">
+        <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-sky-500/20 border border-sky-400/40 text-2xl mb-2">⏸</div>
+        <h3 class="text-2xl font-black text-white" data-i18n="pauseTitle">اللعبة متوقفة مؤقتاً</h3>
+      </div>
+
+      <div class="flex flex-col gap-2.5 mb-5">
+        <button id="btn-pause-resume" class="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-slate-950 font-black text-sm cursor-pointer transition" data-i18n="btnResume">
+          ▶ استمرار اللعب
+        </button>
+        <button id="btn-pause-save" class="w-full py-2.5 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-bold text-sm cursor-pointer transition" data-i18n="btnSaveGame">
+          💾 حفظ التقدم
+        </button>
+      </div>
+
+      <div class="glass-light rounded-2xl p-4 mb-5 flex flex-col gap-3">
+        <div class="text-xs font-extrabold text-slate-300 flex items-center gap-1.5">
+          <span>⚙️</span> <span data-i18n="settingsTitle">الإعدادات</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <button data-gfx="low" class="gfx-btn py-1.5 rounded-xl text-xs font-bold border cursor-pointer" data-i18n="gfxLow">منخفضة</button>
+          <button data-gfx="medium" class="gfx-btn py-1.5 rounded-xl text-xs font-bold border cursor-pointer" data-i18n="gfxMed">متوسطة</button>
+          <button data-gfx="high" class="gfx-btn py-1.5 rounded-xl text-xs font-bold border cursor-pointer" data-i18n="gfxHigh">عالية</button>
+        </div>
+        <div class="flex gap-2">
+          <button id="btn-pause-sound" class="flex-1 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5">
+            <span id="sound-icon-pause">🔊</span> <span data-i18n="soundLabel">الصوت</span>
+          </button>
+          <button id="btn-pause-lang" class="flex-1 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 text-xs font-bold cursor-pointer">
+            English / عربي
+          </button>
+        </div>
+      </div>
+
+      <button id="btn-pause-exit" class="w-full py-2.5 rounded-2xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 font-bold text-sm cursor-pointer transition" data-i18n="btnExitMenu">
+        🚪 حفظ والخروج للقائمة الرئيسية
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== SMARTPHONE MODAL ==================== -->
+  <div id="modal-phone" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+    <div class="w-full max-w-sm bg-slate-900 rounded-[2.5rem] p-4 border-4 border-slate-700 shadow-2xl flex flex-col max-h-[86vh]">
+      <div class="w-24 h-4 bg-slate-950 rounded-full mx-auto mb-3"></div>
+      <div class="flex items-center justify-between px-2 mb-3">
+        <div class="flex items-center gap-2">
+          <span class="text-lg">📱</span>
+          <span class="font-black text-white text-sm" data-i18n="phoneAppTitle">طلبات العملاء الواردة</span>
+        </div>
+        <button id="btn-close-phone" class="w-7 h-7 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer">✕</button>
+      </div>
+      <div id="phone-jobs-list" class="flex flex-col gap-2.5 overflow-y-auto custom-scroll pr-1 flex-1"></div>
+    </div>
+  </div>
+
+  <!-- ==================== SHOP MODAL ==================== -->
+  <div id="modal-shop" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+    <div class="w-full max-w-2xl glass rounded-3xl p-5 sm:p-6 max-h-[88vh] flex flex-col shadow-2xl">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-xl font-black text-white flex items-center gap-2">
+          <span>🛒</span> <span data-i18n="shopModalTitle">متجر الأدوات الاحترافية</span>
+        </h3>
+        <button id="btn-close-shop" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold cursor-pointer">✕</button>
+      </div>
+      <p class="text-xs text-slate-300 mb-4" data-i18n="shopSubtitle">اشترِ أدوات متقدمة لفتح عقود إصلاح المكيفات المعقدة ذات الأرباح العالية.</p>
+      <div id="shop-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 overflow-y-auto custom-scroll pr-1"></div>
+    </div>
+  </div>
+
+  <script>
+    const SAVE_KEY = 'ac_repair_sim_save_v1';
+    const AGE_KEY  = 'ac_repair_sim_age_v1';
+
+    // ==================== I18N DICTIONARY ====================
+    const I18N = {
+      ar: {
+        versionBadge: "محاكاة ثلاثية الأبعاد",
+        soundLabel: "الصوت",
+        menuSubtitle: "قُد شاحنتك في المدينة، تعاون أونلاين، وأصلح المكيفات!",
+        ageTitle: "تحديد عمر اللاعب",
+        ageSubtitle: "يُطلب هذا الإعداد مرة واحدة فقط عند دخولك الأول لتخصيص تجربتك في الدردشة واللعب.",
+        ageLabel: "العمر:",
+        ageConfirm: "تأكيد والدخول للعبة ✓",
+        btnContinue: "إكمال اللعب من حيث توقفت ▶",
+        btnNewGame: "بدء لعبة جديدة (فردي) 🚐",
+        btnOnlineMode: "طور الأونلاين التعاوني (Co-op)",
+        onlineLobbyTitle: "غرفة التعاون أونلاين",
+        onlineLobbyDesc: "تعاون مع فنيين آخرين في نفس المدينة لإصلاح المكيفات بسرعة وتقاسم الأرباح! يتوفر الشات والمايك للتنسيق.",
+        roomCodeLabel: "رمز الغرفة:",
+        teammatesLabel: "الفنيون المتصلون:",
+        youLabel: "أنت (المضيف)",
+        btnJoinCoop: "دخول المدينة التعاونية 🚀",
+        btnChat: "الشات",
+        chatHeader: "دردشة الفريق",
+        micOn: "المايك مفعل",
+        micOff: "مكتوم",
+        graphicsTitle: "إعدادات الرسوميات",
+        gfxLow: "منخفضة",
+        gfxMed: "متوسطة",
+        gfxHigh: "عالية",
+        tipHeader: "نصيحة التحكم",
+        btnSkip: "تخطي المشهد ⏭",
+        btnPause: "إيقاف",
+        pauseTitle: "اللعبة متوقفة مؤقتاً",
+        btnResume: "▶ استمرار اللعب",
+        btnSaveGame: "💾 حفظ التقدم",
+        settingsTitle: "الإعدادات",
+        btnExitMenu: "🚪 حفظ والخروج للقائمة الرئيسية",
+        gameSavedToast: "تم حفظ تقدمك بنجاح! 💾",
+        btnPhone: "الجوال",
+        btnShop: "المتجر",
+        btnCamReset: "🎥 إعادة",
+        camChase: "منظور خلف الشاحنة",
+        camHood: "منظور السائق",
+        camTop: "منظور علوي",
+        camRepairTech: "منظور المصلح (الشخص الأول)",
+        camRepairFront: "أمامي",
+        camRepairSide: "جانبي (الفريون)",
+        gpsTitle: "نظام التوجيه (GPS)",
+        gpsOpenPhone: "افتح جوالك 📱 لقبول طلب صيانة جديد!",
+        gpsDriveTo: "توجّه بالشاحنة إلى:",
+        gpsDistance: "المسافة:",
+        gpsMeters: "متر",
+        btnFixVan: "إصلاح ($15)",
+        vanCrashed: "انتبه! اصطدمت بمبنى وتضررت الشاحنة!",
+        vanRepaired: "تم إصلاح هيكل الشاحنة! 🚐✨",
+        driveHint: "القيادة: WASD أو الأسهم • الكاميرا: C • إيقاف: ESC",
+        faultsHeader: "الأعطال المطلوب إصلاحها:",
+        phoneAppTitle: "طلبات العملاء الواردة",
+        shopModalTitle: "متجر الأدوات الاحترافية",
+        shopSubtitle: "اشترِ أدوات متقدمة لفتح عقود إصلاح المكيفات المعقدة ذات الأرباح العالية.",
+        owned: "مملوكة ✓",
+        buyFor: "شراء بـ",
+        lockedNeed: "يتطلب:",
+        acceptJob: "قبول والانطلاق 🚐",
+        activeJob: "قيد التوجه 📍",
+        loadingBoot: "جاري تحميل المدينة الموسعة وتجهيز الأدوات...",
+        loadingStart: "جاري تجهيز الشاحنة والطرق...",
+        loadingRepair: "جاري الدخول لفحص المكيف...",
+        needOpenCover: "افتح الغطاء الأمامي أولاً باستخدام المفك!",
+        needCloseCover: "أغلق الغطاء الأمامي بالمفك لتسليم المكيف!",
+        wrongTool: "أداة خاطئة! استخدم:",
+        partFixed: "تم إصلاح:",
+        coopHelped: "ساعدك زميلك عمر في إصلاح:",
+        boughtTool: "تم شراء أداة جديدة:",
+        notEnoughMoney: "رصيدك لا يكفي!",
+        newPhoneAlert: "وصل طلب صيانة جديد على جوالك! 📱",
+        btnStartRepair: "فحص وإصلاح المكيف 🔧",
+        btnCollectPay: "استلام الأتعاب والعودة للشاحنة 💵",
+        cutsceneLines: [
+          "موجة حر شديدة تضرب المدينة الموسعة... المكيفات تتعطل في كل حي!",
+          "تجهّز شاحنتك الصغيرة بأدوات الصيانة وتنطلق إلى الشارع الرئيسي...",
+          "تصل أولى رسائل الاستغاثة إلى جوالك. حان وقت العمل!"
+        ],
+        bootTips: [
+          "في طور الأونلاين التعاوني، يساعدك زملاؤك في إصلاح الأعطال المعقدة بشكل أسرع!",
+          "أثناء إصلاح المكيف، جرّب 'منظور المصلح' عبر زر الكاميرا 📷 لترى الأداة في يدك.",
+          "يمكنك تفعيل المايك 🎙️ والدردشة 💬 للتنسيق مع فريقك أثناء العمل في المدينة.",
+          "المدينة أصبحت أكبر! اتبع عمود الضوء الأزرق ومؤشر GPS للوصول لبيوت العملاء.",
+          "يتم حفظ تقدمك تلقائياً، ويمكنك الحفظ يدوياً في أي وقت من قائمة الإيقاف المؤقت (ESC)."
+        ],
+        tips: [
+          "استخدم مفاتيح WASD أو الأسهم (أو أزرار الشاشة) لقيادة الشاحنة في شوارع المدينة.",
+          "اضغط على زر 📷 أو مفتاح C لتغيير منظور الكاميرا في الشاحنة أو أثناء الإصلاح!",
+          "اضغط على ⏸ أو مفتاح ESC في أي وقت لإيقاف اللعبة مؤقتاً أو حفظ تقدمك.",
+          "افتح الجوال 📱 لقبول طلبات الصيانة وتحديد موقع المنزل على الخريطة."
+        ],
+        tools: {
+          screwdriver: { name: "مفك براغي", desc: "لفتح وإغلاق غطاء المكيف الأمامي." },
+          brush: { name: "فرشاة تنظيف", desc: "لتنظيف فلتر الهواء من الغبار المتراكم." },
+          wrench: { name: "مفتاح ربط", desc: "لتثبيت محرك المروحة وإزالة الاهتزاز." },
+          multimeter: { name: "جهاز فحص ولحام", desc: "لإصلاح اللوحة الكهربائية والمكثف المحترق." },
+          freon: { name: "طقم شحن الفريون", desc: "لإعادة تعبئة غاز التبريد في المكيفات." },
+          tablet: { name: "جهاز برمجة ذكي", desc: "لمعايرة حساسات المكيفات المركزية المعقدة." }
+        },
+        parts: {
+          cover: "الغطاء الأمامي",
+          filter: "فلتر الهواء",
+          fan: "مروحة التبريد",
+          pcb: "اللوحة الكهربائية",
+          freon: "صمام الفريون",
+          sensor: "حساس الإنفرتر الذكي"
+        },
+        jobs: [
+          {
+            id: "j1", title: "مكيف غرفة نوم", client: "أحمد", district: "الحي الأزرق", tier: "بسيط",
+            phoneMsg: "مرحباً! مكيف غرفتي يخرج هواءً ضعيفاً جداً ولا يبرّد، أرجوك تعال بسرعة!",
+            bubbleProblem: "أهلاً بك! المكيف يعمل لكن الهواء ضعيف ومكتوم جداً، أعتقد أن الغبار سدّ الفلتر بالكامل!",
+            bubbleThanks: "رائع! الهواء صار نقياً وبارداً جداً. شكراً لك وتفضل أتعابك!"
+          },
+          {
+            id: "j2", title: "مكيف شقة سبليت", client: "سارة", district: "الحي الأخضر", tier: "متوسط",
+            phoneMsg: "السلام عليكم، مكيف الصالة يصدر صوت طقطقة واهتزاز مزعج جداً!",
+            bubbleProblem: "الحمد لله على وصولك! المروحة تهتز بصوت مرتفع جداً والفلتر متسخ أيضاً، هل يمكنك إصلاحهما؟",
+            bubbleThanks: "اختفى الصوت المزعج تماماً وعاد التبريد! تفضل المبلغ المتفق عليه."
+          },
+          {
+            id: "j3", title: "مكيف مكتب إنفرتر", client: "خالد", district: "المبنى الذهبي", tier: "متقدم",
+            phoneMsg: "مكيف المكتب أخرج شراراً كهربائياً وتوقف عن التبريد نهائياً!",
+            bubbleProblem: "أهلاً يا فني! شممت رائحة احتراق من اللوحة الكهربائية والمكيف يضخ هواءً حاراً وكأن غاز الفريون فرغ!",
+            bubbleThanks: "عمل احترافي ممتاز! عادت الكهرباء والبرودة للمكتب، تفضل مستحقاتك."
+          },
+          {
+            id: "j4", title: "مكيف مركزي ذكي معقد", client: "شركة النخبة", district: "البرج الأحمر", tier: "معقد جداً",
+            phoneMsg: "طوارئ! المكيف المركزي يعرض رمز خطأ E4 وكل الأنظمة متوقفة!",
+            bubbleProblem: "الوضع حرج! المروحة متوقفة، اللوحة تحترق، الفريون منخفض، وشاشة الحساس الذكي تعطي خطأ برمجي!",
+            bubbleThanks: "أنت حقاً أفضل فني في المدينة! تم إنقاذ الشركة من الحر، تفضل هذه المكافأة الكبيرة!"
+          }
+        ]
+      },
+      en: {
+        versionBadge: "3D Simulation",
+        soundLabel: "Sound",
+        menuSubtitle: "Drive your van, team up online, and fix ACs!",
+        ageTitle: "Player Age Setup",
+        ageSubtitle: "Asked once on your first visit to tailor chat and gameplay.",
+        ageLabel: "Age:",
+        ageConfirm: "Confirm & Enter Game ✓",
+        btnContinue: "Continue Game ▶",
+        btnNewGame: "New Game (Solo) 🚐",
+        btnOnlineMode: "Online Co-op Mode",
+        onlineLobbyTitle: "Online Co-op Room",
+        onlineLobbyDesc: "Team up with other technicians in the city to repair ACs faster! Includes live chat & mic.",
+        roomCodeLabel: "Room Code:",
+        teammatesLabel: "Connected Technicians:",
+        youLabel: "You (Host)",
+        btnJoinCoop: "Enter Co-op City 🚀",
+        btnChat: "Chat",
+        chatHeader: "Team Chat",
+        micOn: "Mic On",
+        micOff: "Muted",
+        graphicsTitle: "Graphics Settings",
+        gfxLow: "Low",
+        gfxMed: "Medium",
+        gfxHigh: "High",
+        tipHeader: "Control Tip",
+        btnSkip: "Skip Cutscene ⏭",
+        btnPause: "Pause",
+        pauseTitle: "Game Paused",
+        btnResume: "▶ Resume Game",
+        btnSaveGame: "💾 Save Progress",
+        settingsTitle: "Settings",
+        btnExitMenu: "🚪 Save & Exit to Main Menu",
+        gameSavedToast: "Progress saved! 💾",
+        btnPhone: "Phone",
+        btnShop: "Shop",
+        btnCamReset: "🎥 Reset",
+        camChase: "Chase Cam",
+        camHood: "Driver Cam",
+        camTop: "Top-Down Cam",
+        camRepairTech: "Repairman POV",
+        camRepairFront: "Front View",
+        camRepairSide: "Side (Freon)",
+        gpsTitle: "GPS Navigation",
+        gpsOpenPhone: "Open your Phone 📱 to accept a repair request!",
+        gpsDriveTo: "Drive your van to:",
+        gpsDistance: "Distance:",
+        gpsMeters: "m",
+        btnFixVan: "Fix ($15)",
+        vanCrashed: "Careful! You hit a building and damaged the van!",
+        vanRepaired: "Service van repaired! 🚐✨",
+        driveHint: "Drive: WASD / Arrows • Cam: C • Pause: ESC",
+        faultsHeader: "Faults to Repair:",
+        phoneAppTitle: "Incoming Customer Requests",
+        shopModalTitle: "Pro Tool Shop",
+        shopSubtitle: "Buy advanced tools to unlock complex, high-paying AC contracts.",
+        owned: "Owned ✓",
+        buyFor: "Buy",
+        lockedNeed: "Requires:",
+        acceptJob: "Accept & Drive 🚐",
+        activeJob: "En Route 📍",
+        loadingBoot: "Loading expanded 3D city & tools...",
+        loadingStart: "Preparing service van & streets...",
+        loadingRepair: "Inspecting AC Unit...",
+        needOpenCover: "Open the front cover first using the Screwdriver!",
+        needCloseCover: "Close the front cover with the Screwdriver to finish!",
+        wrongTool: "Wrong tool! Use:",
+        partFixed: "Repaired:",
+        coopHelped: "Teammate Omar helped repair:",
+        boughtTool: "Purchased new tool:",
+        notEnoughMoney: "Not enough cash!",
+        newPhoneAlert: "New repair request on your phone! 📱",
+        btnStartRepair: "Inspect & Fix AC 🔧",
+        btnCollectPay: "Collect Payment & Return to Van 💵",
+        cutsceneLines: [
+          "A scorching heatwave hits the expanded city... ACs are failing everywhere!",
+          "Your service van powers up and rolls onto the main avenue...",
+          "The first urgent request rings on your phone. Time to get to work!"
+        ],
+        bootTips: [
+          "In Online Co-op mode, teammates help you repair complex AC faults faster!",
+          "During AC repair, switch to 'Repairman POV' with 📷 to see your tool in hand.",
+          "Toggle the Mic 🎙️ and Team Chat 💬 to coordinate with teammates in the city.",
+          "The city is bigger now! Follow the glowing beacon and GPS distance to reach houses.",
+          "Your progress saves automatically, or save anytime from the Pause Menu (ESC)."
+        ],
+        tips: [
+          "Use WASD or Arrow Keys (or on-screen buttons) to drive your van around the city.",
+          "Press 📷 or C to switch camera views while driving or repairing!",
+          "Press ⏸ or ESC anytime to pause, adjust settings, or save progress.",
+          "Open your Phone 📱 to accept incoming repair requests and set your GPS."
+        ],
+        tools: {
+          screwdriver: { name: "Screwdriver", desc: "Unscrews and closes the AC front cover." },
+          brush: { name: "Cleaning Brush", desc: "Cleans heavy dust off the air filter." },
+          wrench: { name: "Wrench", desc: "Tightens rattling fan motors." },
+          multimeter: { name: "Multimeter & Solder", desc: "Fixes burnt electrical PCBs & capacitors." },
+          freon: { name: "Freon Recharge Kit", desc: "Refills leaked refrigerant gas." },
+          tablet: { name: "Smart Diagnostic Tablet", desc: "Calibrates complex smart inverter sensors." }
+        },
+        parts: {
+          cover: "Front Cover",
+          filter: "Air Filter",
+          fan: "Cooling Fan",
+          pcb: "Control Board",
+          freon: "Freon Valve",
+          sensor: "Smart Inverter Sensor"
+        },
+        jobs: [
+          {
+            id: "j1", title: "Bedroom AC", client: "Ahmed", district: "Blue District", tier: "Basic",
+            phoneMsg: "Hi! My bedroom AC barely blows any air and isn't cooling. Please help!",
+            bubbleProblem: "Welcome! The AC turns on, but airflow is super weak—I think dust completely clogged the filter!",
+            bubbleThanks: "Awesome! The air is crisp and freezing cold now. Here is your payment!"
+          },
+          {
+            id: "j2", title: "Apartment Split AC", client: "Sarah", district: "Green District", tier: "Medium",
+            phoneMsg: "Hello, my living room AC is making a loud rattling noise!",
+            bubbleProblem: "Glad you're here! The fan is shaking loudly and the filter is filthy too. Can you fix both?",
+            bubbleThanks: "No more rattling and it cools great! Here's your cash, thank you!"
+          },
+          {
+            id: "j3", title: "Office Inverter AC", client: "Khalid", district: "Gold Building", tier: "Advanced",
+            phoneMsg: "Our office AC sparked and stopped cooling completely!",
+            bubbleProblem: "Hey tech! I smelled burning from the circuit board, and it blows warm air like the Freon leaked out!",
+            bubbleThanks: "Pro work! Power is stable and the office is cool again. Here's your pay!"
+          },
+          {
+            id: "j4", title: "Complex Smart HVAC", client: "Elite Corp", district: "Red Tower", tier: "Expert",
+            phoneMsg: "Emergency! Our smart HVAC shows Error E4 and everything shut down!",
+            bubbleProblem: "It's a total breakdown! Stalled fan, sparking PCB, low Freon, and a smart sensor calibration error!",
+            bubbleThanks: "You're the best AC master in the city! Here is your big payout!"
+          }
+        ]
+      }
+    };
+
+    // ==================== GAME DATA & STATE ====================
+    const TOOLS_DEF = [
+      { id: "screwdriver", icon: "🪛", price: 0, key: "1" },
+      { id: "brush", icon: "🧹", price: 0, key: "2" },
+      { id: "wrench", icon: "🔧", price: 75, key: "3" },
+      { id: "multimeter", icon: "⚡", price: 160, key: "4" },
+      { id: "freon", icon: "🧪", price: 300, key: "5" },
+      { id: "tablet", icon: "📱", price: 500, key: "6" }
+    ];
+
+    // Expanded City Positions!
+    const CITY_LOCATIONS = [
+      { housePos: { x: -30, z: -26 }, parkPos: { x: -22, z: -20 }, color: 0x38bdf8 },
+      { housePos: { x: 30, z: -26 },  parkPos: { x: 22, z: -20 },  color: 0x34d399 },
+      { housePos: { x: -30, z: 26 },  parkPos: { x: -22, z: 20 },  color: 0xfbbf24 },
+      { housePos: { x: 30, z: 26 },   parkPos: { x: 22, z: 20 },   color: 0xf43f5e },
+      { housePos: { x: -48, z: 8 },   parkPos: { x: -40, z: 6 },   color: 0xa855f7 },
+      { housePos: { x: 48, z: -8 },   parkPos: { x: 40, z: -6 },   color: 0xf97316 },
+      { housePos: { x: 8, z: -48 },   parkPos: { x: 6, z: -40 },   color: 0x06b6d4 },
+      { housePos: { x: -8, z: 48 },   parkPos: { x: -6, z: 40 },   color: 0xec4899 }
+    ];
+
+    const JOBS_DEF = [
+      { id: "j1", reward: 85, rep: 15, faults: ["filter"], reqTools: ["screwdriver", "brush"], housePos: { x: -30, z: -26 }, parkPos: { x: -22, z: -20 }, color: 0x38bdf8 },
+      { id: "j2", reward: 175, rep: 30, faults: ["filter", "fan"], reqTools: ["screwdriver", "brush", "wrench"], housePos: { x: 30, z: -26 }, parkPos: { x: 22, z: -20 }, color: 0x34d399 },
+      { id: "j3", reward: 340, rep: 60, faults: ["filter", "pcb", "freon"], reqTools: ["screwdriver", "brush", "multimeter", "freon"], housePos: { x: -30, z: 26 }, parkPos: { x: -22, z: 20 }, color: 0xfbbf24 },
+      { id: "j4", reward: 700, rep: 130, faults: ["filter", "fan", "pcb", "freon", "sensor"], reqTools: ["screwdriver", "brush", "wrench", "multimeter", "freon", "tablet"], housePos: { x: 30, z: 26 }, parkPos: { x: 22, z: 20 }, color: 0xf43f5e }
+    ];
+
+    const state = {
+      lang: "ar",
+      gfx: "medium",
+      sound: true,
+      mode: "boot", // 'boot' | 'age' | 'menu' | 'cutscene' | 'city' | 'dialogue' | 'repair' | 'paid'
+      paused: false,
+      storySeen: false,
+      playerAge: null,
+      isOnline: false,
+      micOn: false,
+      money: 0,
+      rep: 0,
+      ownedTools: ["screwdriver", "brush"],
+      selectedTool: "screwdriver",
+      activeJobIndex: null,
+      unreadRequests: 1,
+      vanDamage: 0,
+      activePhoneJobs: [],
+      coverOpen: false,
+      faultsStatus: {},
+      jobCompleted: false,
+      freonCharge: 0,
+      cityCamMode: 0,   // 0: Chase, 1: Driver/Hood, 2: Top-Down
+      repairCamMode: 0  // 0: Repairman POV (First-Person), 1: Front Orbit, 2: Side Freon
+    };
+
+    const vanState = { x: 0, z: 0, angle: 0, speed: 0 };
+
+
+    // ==================== REAL ONLINE MULTIPLAYER (WEBRTC PEERJS) ====================
+    let peer = null;
+    let p2pConns = [];
+    let currentRoomCode = '';
+    let myPlayerName = 'Tech';
+    let remotePeerMoving = false;
+    let remoteAudioEl = null;
+
+    function updateOnlineUI(statusText, peers) {
+      const stEl = document.getElementById('online-conn-status');
+      if (stEl) stEl.textContent = statusText;
+      const listEl = document.getElementById('online-peers-list');
+      if (listEl && peers) {
+        listEl.innerHTML = peers.map(p => `<div class="flex items-center justify-between bg-slate-800/80 px-2.5 py-1 rounded-lg"><span>🧑‍🔧 ${p}</span><span class="text-emerald-400 font-bold">● Live</span></div>`).join('');
+      }
+    }
+
+    function setupDataConn(conn) {
+      p2pConns.push(conn);
+      conn.on('open', () => {
+        conn.send({ type: 'hello', name: myPlayerName });
+        updateOnlineUI(state.lang === 'ar' ? 'متصل أونلاين ✓' : 'Connected Live ✓', [myPlayerName, conn.metadata?.name || 'Friend']);
+        showToast(state.lang === 'ar' ? 'انضم لاعب حقيقي للغرفة! 🌐' : 'Real player joined! 🌐', 'emerald');
+        coopVanGroup.visible = true;
+      });
+      conn.on('data', (msg) => {
+        if (!msg || !msg.type) return;
+        if (msg.type === 'hello') {
+          updateOnlineUI(state.lang === 'ar' ? 'متصل أونلاين ✓' : 'Connected Live ✓', [myPlayerName, msg.name]);
+          appendChatMessage('System', `${msg.name} ${state.lang === 'ar' ? 'دخل الغرفة' : 'joined'}`, 'text-emerald-300');
+        } else if (msg.type === 'van') {
+          remotePeerMoving = true;
+          coopVanGroup.visible = true;
+          coopVanGroup.position.set(msg.x, 0, msg.z);
+          coopVanGroup.rotation.y = msg.angle;
+        } else if (msg.type === 'chat') {
+          appendChatMessage(msg.name || 'Friend', msg.text, 'text-sky-300');
+          playSfx('phone');
+        } else if (msg.type === 'fix' && state.faultsStatus) {
+          state.faultsStatus[msg.part] = true;
+          if (msg.part === 'filter' && typeof dustOverlay !== 'undefined') dustOverlay.visible = false;
+          playSfx('fix');
+          const tI = I18N[state.lang];
+          showToast(`${msg.name}: ${tI.partFixed} ${tI.parts[msg.part]}`, 'sky');
+          renderHUD();
+          checkJobCompletion();
+        }
+      });
+      conn.on('close', () => {
+        p2pConns = p2pConns.filter(c => c !== conn);
+        updateOnlineUI(state.lang === 'ar' ? 'في انتظار لاعبين...' : 'Waiting...', [myPlayerName]);
+      });
+    }
+
+    function broadcastP2P(payload) {
+      p2pConns.forEach(c => { if (c && c.open) { try { c.send(payload); } catch(e){} } });
+    }
+
+    function initPeer(customId, onReady) {
+      if (typeof Peer === 'undefined') {
+        updateOnlineUI(state.lang === 'ar' ? 'تعذر تحميل خدمة الاتصال' : 'PeerJS unavailable', [myPlayerName]);
+        return;
+      }
+      if (peer) { try { peer.destroy(); } catch(e){} }
+      p2pConns = [];
+      myPlayerName = document.getElementById('online-player-name').value.trim() || 'Tech';
+      updateOnlineUI(state.lang === 'ar' ? 'جاري الاتصال بالسيرفر...' : 'Connecting...', [myPlayerName]);
+
+      try {
+        peer = customId ? new Peer(customId) : new Peer();
+        peer.on('open', (id) => {
+          onReady(id);
+        });
+        peer.on('connection', (conn) => setupDataConn(conn));
+        peer.on('call', (call) => {
+          call.answer(micStream || undefined);
+          call.on('stream', (remoteStream) => {
+            if (!remoteAudioEl) { remoteAudioEl = new Audio(); remoteAudioEl.autoplay = true; }
+            remoteAudioEl.srcObject = remoteStream;
+          });
+        });
+        peer.on('error', () => {
+          updateOnlineUI(state.lang === 'ar' ? 'تعذر الاتصال - تأكد من الكود' : 'Connection error', [myPlayerName]);
+        });
+      } catch(e) {
+        updateOnlineUI(state.lang === 'ar' ? 'وضع محلي' : 'Local mode', [myPlayerName]);
+      }
+    }
+
+    function hostOnlineRoom() {
+      const code = String(Math.floor(1000 + Math.random() * 9000));
+      currentRoomCode = code;
+      document.getElementById('online-room-code').textContent = code;
+      initPeer('ac-repair-sim-' + code, () => {
+        updateOnlineUI(state.lang === 'ar' ? 'الغرفة مفتوحة! شارك الكود' : 'Room open! Share code', [myPlayerName]);
+        playSfx('buy');
+      });
+    }
+
+    function joinOnlineRoom() {
+      const code = document.getElementById('join-code-input').value.trim();
+      if (!code) return;
+      currentRoomCode = code;
+      initPeer(null, () => {
+        const conn = peer.connect('ac-repair-sim-' + code, { metadata: { name: myPlayerName } });
+        setupDataConn(conn);
+      });
+    }
+
+    // Send Van Sync at 12Hz when connected
+    setInterval(() => {
+      if (state.isOnline && state.mode === 'city' && p2pConns.length > 0) {
+        broadcastP2P({ type: 'van', x: vanState.x, z: vanState.z, angle: vanState.angle });
+      }
+    }, 80);
+
+
+    const CUSTOMER_POOL = {
+      ar: [
+        { name: "فيصل", district: "حي الياسمين" },
+        { name: "نورة", district: "حي الورود" },
+        { name: "مقهى النسيم", district: "وسط المدينة" },
+        { name: "يوسف", district: "البرج الشمالي" },
+        { name: "مريم", district: "فيلا الندى" },
+        { name: "عيادة الشفاء", district: "الشارع العام" },
+        { name: "طارق", district: "حي المرجان" },
+        { name: "مطعم الواحة", district: "ساحة النخيل" },
+        { name: "سلمان", district: "حي السلام" },
+        { name: "دانا", district: "الحي الغربي" }
+      ],
+      en: [
+        { name: "Faisal", district: "Jasmine District" },
+        { name: "Nora", district: "Rose Avenue" },
+        { name: "Breeze Cafe", district: "Downtown" },
+        { name: "Yousef", district: "North Tower" },
+        { name: "Mariam", district: "Nada Villa" },
+        { name: "Al-Shifa Clinic", district: "Main Street" },
+        { name: "Tariq", district: "Coral District" },
+        { name: "Oasis Diner", district: "Palm Plaza" },
+        { name: "Salman", district: "Peace District" },
+        { name: "Dana", district: "West Side" }
+      ]
+    };
+
+    function generateFreshPhoneJobs() {
+      const poolAr = [...CUSTOMER_POOL.ar].sort(() => Math.random() - 0.5);
+      const poolEn = [...CUSTOMER_POOL.en].sort(() => Math.random() - 0.5);
+      const locIndices = CITY_LOCATIONS.map((_, i) => i).sort(() => Math.random() - 0.5);
+
+      const unlockedIndices = [];
+      const lockedIndices = [];
+      JOBS_DEF.forEach((b, i) => {
+        const hasAll = b.reqTools.every(rt => state.ownedTools.includes(rt));
+        if (hasAll) unlockedIndices.push(i);
+        else lockedIndices.push(i);
+      });
+
+      // Pick varied unlocked problem types (prioritizing higher-tier problems once tools are owned!)
+      const chosenTemplateIndices = [];
+      for (let slot = 0; slot < 3; slot++) {
+        if (unlockedIndices.length > 0) {
+          const pick = unlockedIndices[Math.floor(Math.random() * unlockedIndices.length)];
+          chosenTemplateIndices.push(pick);
+        } else {
+          chosenTemplateIndices.push(0);
+        }
+      }
+      if (lockedIndices.length > 0) {
+        chosenTemplateIndices.push(lockedIndices[0]);
+      } else {
+        chosenTemplateIndices.push(unlockedIndices[Math.floor(Math.random() * unlockedIndices.length)]);
+      }
+
+      state.activePhoneJobs = chosenTemplateIndices.map((tmplIdx, slotIdx) => {
+        const base = JOBS_DEF[tmplIdx];
+        const locIdx = locIndices[slotIdx % locIndices.length];
+        const loc = CITY_LOCATIONS[locIdx];
+        const custAr = poolAr[slotIdx % poolAr.length];
+        const custEn = poolEn[slotIdx % poolEn.length];
+        const bonus = Math.floor(Math.random() * 25) - 5;
+        return {
+          baseIdx: tmplIdx,
+          locIdx: locIdx,
+          reward: Math.max(50, base.reward + bonus),
+          rep: base.rep,
+          faults: [...base.faults],
+          reqTools: [...base.reqTools],
+          housePos: loc.housePos,
+          parkPos: loc.parkPos,
+          color: loc.color,
+          ar: { ...I18N.ar.jobs[tmplIdx], client: custAr.name, district: custAr.district },
+          en: { ...I18N.en.jobs[tmplIdx], client: custEn.name, district: custEn.district }
+        };
+      });
+    }
+
+    // ==================== PERSISTENT SAVE / LOAD (LOCALSTORAGE + WINDOW.NAME + COOKIE) ====================
+    function writePersist(key, valStr) {
+      try { localStorage.setItem(key, valStr); } catch(e) {}
+      try { document.cookie = `${key}=${encodeURIComponent(valStr)}; path=/; max-age=31536000; SameSite=Lax`; } catch(e) {}
+      try {
+        const bag = window.name && window.name.startsWith('{') ? JSON.parse(window.name) : {};
+        bag[key] = valStr;
+        window.name = JSON.stringify(bag);
+      } catch(e) {}
+    }
+
+    function readPersist(key) {
+      try { const v = localStorage.getItem(key); if (v) return v; } catch(e) {}
+      try {
+        const m = document.cookie.match(new RegExp('(?:^|; )' + key + '=([^;]*)'));
+        if (m) return decodeURIComponent(m[1]);
+      } catch(e) {}
+      try {
+        if (window.name && window.name.startsWith('{')) {
+          const bag = JSON.parse(window.name);
+          if (bag[key]) return bag[key];
+        }
+      } catch(e) {}
+      return null;
+    }
+
+    function saveGame(showMsg = false) {
+      const data = {
+        lang: state.lang, gfx: state.gfx, sound: state.sound,
+        storySeen: state.storySeen, money: state.money, rep: state.rep,
+        ownedTools: state.ownedTools, selectedTool: state.selectedTool,
+        activeJobIndex: state.activeJobIndex, cityCamMode: state.cityCamMode,
+        vanState: { x: vanState.x, z: vanState.z, angle: vanState.angle }
+      };
+      writePersist(SAVE_KEY, JSON.stringify(data));
+      if (showMsg) {
+        playSfx('buy');
+        showToast(I18N[state.lang].gameSavedToast, 'emerald');
+      }
+    }
+
+    function loadSaveData() {
+      const ageRaw = readPersist(AGE_KEY);
+      if (ageRaw) state.playerAge = parseInt(ageRaw, 10);
+      const raw = readPersist(SAVE_KEY);
+      if (!raw) return false;
+      try {
+        const d = JSON.parse(raw);
+        if (d.lang) state.lang = d.lang;
+        if (d.gfx) state.gfx = d.gfx;
+        if (typeof d.sound === 'boolean') state.sound = d.sound;
+        if (typeof d.storySeen === 'boolean') state.storySeen = d.storySeen;
+        if (typeof d.money === 'number') state.money = d.money;
+        if (typeof d.rep === 'number') state.rep = d.rep;
+        if (Array.isArray(d.ownedTools) && d.ownedTools.length) state.ownedTools = d.ownedTools;
+        if (d.selectedTool) state.selectedTool = d.selectedTool;
+        if (d.activeJobIndex !== undefined) state.activeJobIndex = d.activeJobIndex;
+        if (typeof d.cityCamMode === 'number') state.cityCamMode = d.cityCamMode;
+        if (d.vanState) {
+          vanState.x = d.vanState.x || 0; vanState.z = d.vanState.z || 0; vanState.angle = d.vanState.angle || 0;
+        }
+        return state.storySeen === true;
+      } catch(e) { return false; }
+    }
+
+    function resetProgressForNewGame() {
+      state.money = 0; state.rep = 0;
+      state.ownedTools = ["screwdriver", "brush"];
+      state.selectedTool = "screwdriver";
+      state.activeJobIndex = null;
+      state.unreadRequests = 1;
+      state.storySeen = false;
+      vanState.x = 0; vanState.z = 0; vanState.angle = 0; vanState.speed = 0;
+    }
+
+    // ==================== PRO REALISTIC WEB AUDIO ENGINE & MIC ====================
+    let audioCtx = null, micStream = null, noiseBuffer = null;
+    let engineOsc1 = null, engineOsc2 = null, engineGain = null, engineFilter = null;
+
+    function ensureAudio() {
+      if (!audioCtx && state.sound) {
+        try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){}
+      }
+      if (audioCtx && audioCtx.state === 'suspended') { audioCtx.resume().catch(()=>{}); }
+      if (audioCtx && !noiseBuffer) {
+        const len = audioCtx.sampleRate * 2;
+        noiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+        const data = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      }
+    }
+
+    function playNoiseBurst(dur, filterFreq, q, vol, type='bandpass') {
+      if (!state.sound) return;
+      ensureAudio();
+      if (!audioCtx || !noiseBuffer) return;
+      const srcNode = audioCtx.createBufferSource();
+      srcNode.buffer = noiseBuffer;
+      const filt = audioCtx.createBiquadFilter();
+      filt.type = type; filt.frequency.value = filterFreq; filt.Q.value = q;
+      const g = audioCtx.createGain();
+      const now = audioCtx.currentTime;
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.exponentialRampToValueAtTime(vol, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      srcNode.connect(filt); filt.connect(g); g.connect(audioCtx.destination);
+      srcNode.start(now); srcNode.stop(now + dur);
+    }
+
+    function playSmoothTone(freqStart, freqEnd, dur, type='sine', vol=0.1, delay=0) {
+      if (!state.sound) return;
+      ensureAudio();
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const filt = audioCtx.createBiquadFilter();
+      filt.type = 'lowpass'; filt.frequency.value = 2800;
+      const g = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + dur);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(vol, now + Math.min(0.03, dur * 0.2));
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(filt); filt.connect(g); g.connect(audioCtx.destination);
+      osc.start(now); osc.stop(now + dur);
+    }
+
+    function updateEngineSound(speedAbs, active) {
+      if (!state.sound || !active || state.paused) {
+        if (engineGain && audioCtx) {
+          engineGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.08);
+        }
+        return;
+      }
+      ensureAudio();
+      if (!audioCtx) return;
+      if (!engineOsc1) {
+        engineOsc1 = audioCtx.createOscillator();
+        engineOsc2 = audioCtx.createOscillator();
+        engineFilter = audioCtx.createBiquadFilter();
+        engineGain = audioCtx.createGain();
+        engineOsc1.type = 'sawtooth';
+        engineOsc2.type = 'triangle';
+        engineFilter.type = 'lowpass';
+        engineFilter.frequency.value = 180;
+        engineGain.gain.value = 0.0001;
+        engineOsc1.connect(engineFilter);
+        engineOsc2.connect(engineFilter);
+        engineFilter.connect(engineGain);
+        engineGain.connect(audioCtx.destination);
+        engineOsc1.start();
+        engineOsc2.start();
+      }
+      const norm = Math.min(1, speedAbs / 0.35);
+      const baseFreq = 46 + norm * 62;
+      const now = audioCtx.currentTime;
+      engineOsc1.frequency.setTargetAtTime(baseFreq, now, 0.06);
+      engineOsc2.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.06);
+      engineFilter.frequency.setTargetAtTime(160 + norm * 320, now, 0.08);
+      engineGain.gain.setTargetAtTime(0.035 + norm * 0.075, now, 0.08);
+    }
+
+    function playCutsceneSfx(shot) {
+      if (!state.sound) return;
+      if (shot === 1) {
+        // Hot summer wind + electrical AC buzz
+        playNoiseBurst(2.8, 420, 1.5, 0.09, 'bandpass');
+        playSmoothTone(120, 115, 1.4, 'sawtooth', 0.03, 0.4);
+      } else if (shot === 2) {
+        // Realistic van ignition crank -> engine purr
+        playNoiseBurst(0.25, 900, 2, 0.08);
+        playSmoothTone(65, 110, 0.5, 'sawtooth', 0.08, 0.15);
+        playSmoothTone(55, 95, 2.0, 'triangle', 0.09, 0.5);
+      } else if (shot === 3) {
+        // Modern smartphone notification chime
+        playSmoothTone(1046.5, 1046.5, 0.18, 'sine', 0.09, 0);
+        playSmoothTone(1318.5, 1318.5, 0.25, 'sine', 0.09, 0.14);
+      }
+    }
+
+    function playSfx(kind) {
+      if (!state.sound) return;
+      if (kind === 'click') {
+        playNoiseBurst(0.04, 1800, 2.5, 0.06);
+        playSmoothTone(260, 120, 0.045, 'triangle', 0.06);
+      } else if (kind === 'crash') {
+        playNoiseBurst(0.28, 340, 1.0, 0.16, 'lowpass');
+        playSmoothTone(110, 42, 0.25, 'sawtooth', 0.12);
+      } else if (kind === 'error') {
+        playSmoothTone(165, 110, 0.18, 'sawtooth', 0.07);
+        playNoiseBurst(0.12, 500, 1.5, 0.05);
+      } else if (kind === 'fix') {
+        playNoiseBurst(0.16, 2400, 1.8, 0.07); // mechanical snap/air
+        playSmoothTone(523.25, 523.25, 0.18, 'sine', 0.09, 0.04);
+        playSmoothTone(783.99, 783.99, 0.28, 'sine', 0.09, 0.14);
+      } else if (kind === 'freon') {
+        playNoiseBurst(0.35, 3200, 1.2, 0.11, 'highpass');
+      } else if (kind === 'win') {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => playSmoothTone(f, f, 0.35, 'sine', 0.08, i * 0.09));
+      } else if (kind === 'buy') {
+        playSmoothTone(880, 1318.5, 0.14, 'sine', 0.09);
+        playSmoothTone(1318.5, 1760, 0.22, 'sine', 0.08, 0.09);
+      } else if (kind === 'phone') {
+        playSmoothTone(987.7, 987.7, 0.14, 'sine', 0.08, 0);
+        playSmoothTone(1318.5, 1318.5, 0.22, 'sine', 0.08, 0.12);
+      }
+    }
+
+    async function toggleMic() {
+      playSfx('click');
+      if (!state.micOn) {
+        try {
+          if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+            micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          }
+        } catch(e) {}
+        state.micOn = true;
+        if (peer && p2pConns.length > 0 && micStream) {
+          p2pConns.forEach(c => { try { peer.call(c.peer, micStream); } catch(e){} });
+        }
+      } else {
+        if (micStream) {
+          micStream.getTracks().forEach(tr => tr.stop());
+          micStream = null;
+        }
+        state.micOn = false;
+      }
+      renderHUD();
+    }
+
+    // ==================== THREE.JS SCENE SETUP ====================
+    let scene, camera, renderer, dirLight, ambientLight, pointLight;
+    let cityGroup, repairGroup;
+    let vanGroup, vanWheels = [], vanBodyMesh, vanBumperMesh, vanSmokeGroup, beaconGroup, customerNPCs = [], playerCharGroup, coopVanGroup, coopNPCGroup, sunMesh;
+    let cityColliders = [];
+    let acGroup, coverMesh, filterMesh, fanGroup, pcbMesh, freonValveMesh, sensorMesh;
+    let dustOverlay, sparkGroup, coolAirGroup, handToolGroup, toolSwing = 0;
+    let interactables = [];
+    let raycaster = new THREE.Raycaster();
+    let pointer = new THREE.Vector2();
+
+    const keys = { up: false, down: false, left: false, right: false };
+
+    let camTheta = 0.2, camPhi = 1.32, camDist = 4.5;
+    let targetTheta = 0.2, targetPhi = 1.32, targetDist = 4.5;
+    let isDragging = false, dragMoved = false, prevX = 0, prevY = 0;
+    let cutsceneStartTime = 0;
+    let coopHelpTimer = null;
+
+    function init3D() {
+      const container = document.getElementById('canvas-container');
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0f172a);
+      scene.fog = new THREE.Fog(0x0f172a, 35, 115);
+
+      camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 180);
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.appendChild(renderer.domElement);
+
+      ambientLight = new THREE.AmbientLight(0xdbeafe, 0.78);
+      scene.add(ambientLight);
+
+      dirLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
+      dirLight.position.set(24, 38, 22);
+      dirLight.castShadow = true;
+      dirLight.shadow.camera.left = -55;
+      dirLight.shadow.camera.right = 55;
+      dirLight.shadow.camera.top = 55;
+      dirLight.shadow.camera.bottom = -55;
+      scene.add(dirLight);
+
+      pointLight = new THREE.PointLight(0x38bdf8, 0.6, 14);
+      pointLight.position.set(-3, 3, 4);
+      scene.add(pointLight);
+
+      buildCityScene();
+      buildRepairScene();
+      applyGraphicsSettings(state.gfx);
+
+      const dom = renderer.domElement;
+      dom.addEventListener('pointerdown', (e) => {
+        ensureAudio();
+        isDragging = true; dragMoved = false;
+        prevX = e.clientX; prevY = e.clientY;
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (state.mode === 'repair' && !state.paused && isDragging) {
+          const dx = e.clientX - prevX;
+          const dy = e.clientY - prevY;
+          if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragMoved = true;
+          targetTheta -= dx * 0.008;
+          targetPhi = Math.max(0.45, Math.min(2.1, targetPhi - dy * 0.008));
+          prevX = e.clientX; prevY = e.clientY;
+        }
+        if (state.mode === 'repair' && !state.paused) updateHover(e);
+      });
+      window.addEventListener('pointerup', (e) => {
+        if (state.mode === 'repair' && !state.paused && isDragging && !dragMoved && !isAnyModalOpen()) {
+          handle3DClick(e);
+        }
+        isDragging = false;
+      });
+      dom.addEventListener('wheel', (e) => {
+        if (state.mode === 'repair' && !state.paused) {
+          e.preventDefault();
+          targetDist = Math.max(2.6, Math.min(9.5, targetDist + e.deltaY * 0.004));
+        }
+      }, { passive: false });
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      animate();
+    }
+
+    function buildCityScene() {
+      cityGroup = new THREE.Group();
+      scene.add(cityGroup);
+
+      sunMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(4.5, 24, 24),
+        new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+      );
+      sunMesh.position.set(30, 34, -48);
+      cityGroup.add(sunMesh);
+
+      // Expanded 160x160 City Ground
+      const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(180, 180),
+        new THREE.MeshStandardMaterial({ color: 0x1e3a2f, roughness: 0.95 })
+      );
+      ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = true;
+      cityGroup.add(ground);
+
+      const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+      const roadNS = new THREE.Mesh(new THREE.PlaneGeometry(9, 140), roadMat);
+      roadNS.rotation.x = -Math.PI / 2; roadNS.position.y = 0.02; roadNS.receiveShadow = true;
+      cityGroup.add(roadNS);
+
+      const roadEW = new THREE.Mesh(new THREE.PlaneGeometry(140, 9), roadMat);
+      roadEW.rotation.x = -Math.PI / 2; roadEW.position.y = 0.025; roadEW.receiveShadow = true;
+      cityGroup.add(roadEW);
+
+      // Outer avenues at +/- 20
+      [-20, 20].forEach(c => {
+        const rH = new THREE.Mesh(new THREE.PlaneGeometry(90, 6.5), roadMat);
+        rH.rotation.x = -Math.PI / 2; rH.position.set(0, 0.022, c); rH.receiveShadow = true;
+        cityGroup.add(rH);
+        const rV = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 90), roadMat);
+        rV.rotation.x = -Math.PI / 2; rV.position.set(c, 0.023, 0); rV.receiveShadow = true;
+        cityGroup.add(rV);
+      });
+
+      const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      for (let i = -60; i <= 60; i += 4.5) {
+        const s1 = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 2.0), stripeMat);
+        s1.rotation.x = -Math.PI / 2; s1.position.set(0, 0.04, i);
+        cityGroup.add(s1);
+        const s2 = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.28), stripeMat);
+        s2.rotation.x = -Math.PI / 2; s2.position.set(i, 0.04, 0);
+        cityGroup.add(s2);
+      }
+
+      // Decorative City Skyscrapers / Background Buildings
+      const bldgColors = [0x334155, 0x475569, 0x1e293b];
+      [[-10, -10, 8], [10, -10, 11], [-10, 10, 9], [10, 10, 7], [-42, 0, 14], [42, 0, 13], [0, -42, 12], [0, 42, 10]].forEach(([bx, bz, bh], idx) => {
+        const b = new THREE.Mesh(
+          new THREE.BoxGeometry(6.5, bh, 6.5),
+          new THREE.MeshStandardMaterial({ color: bldgColors[idx % 3], roughness: 0.7 })
+        );
+        b.position.set(bx, bh / 2, bz);
+        b.castShadow = true; b.receiveShadow = true;
+        cityGroup.add(b);
+        cityColliders.push({ x: bx, z: bz, halfW: 3.4, halfD: 3.4 });
+      });
+
+      // 4 Customer Houses + NPCs
+      customerNPCs = [];
+      CITY_LOCATIONS.forEach((job) => {
+        const hGroup = new THREE.Group();
+        hGroup.position.set(job.housePos.x, 0, job.housePos.z);
+
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(7.2, 4.5, 7.2),
+          new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 })
+        );
+        body.position.y = 2.25; body.castShadow = true; body.receiveShadow = true;
+        hGroup.add(body);
+
+        const roof = new THREE.Mesh(
+          new THREE.ConeGeometry(5.8, 2.8, 4),
+          new THREE.MeshStandardMaterial({ color: job.color, roughness: 0.5 })
+        );
+        roof.position.y = 5.9; roof.rotation.y = Math.PI / 4; roof.castShadow = true;
+        hGroup.add(roof);
+
+        const door = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.2, 0.15), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+        door.position.set(0, 1.1, 3.62);
+        hGroup.add(door);
+
+        const outAC = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.8, 0.45), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+        outAC.position.set(2.3, 1.7, 3.7);
+        hGroup.add(outAC);
+
+        cityGroup.add(hGroup);
+        cityColliders.push({ x: job.housePos.x, z: job.housePos.z, halfW: 3.8, halfD: 3.8 });
+
+        const npc = createCharacterMesh(job.color, 0xfde68a);
+        npc.position.set(job.housePos.x + (job.parkPos.x - job.housePos.x) * 0.55, 0, job.housePos.z + (job.parkPos.z - job.housePos.z) * 0.55);
+        npc.lookAt(job.parkPos.x, 0, job.parkPos.z);
+        cityGroup.add(npc);
+        customerNPCs.push(npc);
+      });
+
+      // Trees
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f });
+      const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d });
+      [[-15,-6],[15,-6],[-15,6],[15,6],[-36,-10],[36,-10],[-36,10],[36,10],[12,-35],[-12,35]].forEach(([tx, tz]) => {
+        const tree = new THREE.Group();
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 1.6, 8), trunkMat);
+        trunk.position.y = 0.8; trunk.castShadow = true;
+        const leaves = new THREE.Mesh(new THREE.ConeGeometry(1.5, 3.0, 8), leafMat);
+        leaves.position.y = 2.7; leaves.castShadow = true;
+        tree.add(trunk, leaves);
+        tree.position.set(tx, 0, tz);
+        cityGroup.add(tree);
+      });
+
+      // GPS Beacon
+      beaconGroup = new THREE.Group();
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(1.8, 2.4, 32),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+      );
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08;
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.38, 0.38, 16, 16, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+      );
+      beam.position.y = 8;
+      beaconGroup.add(ring, beam);
+      beaconGroup.visible = false;
+      cityGroup.add(beaconGroup);
+
+      // Player Service Van
+      vanGroup = buildVanMesh(0x0ea5e9);
+      cityGroup.add(vanGroup);
+
+      // Co-op Teammate Van (circles the city in Online Co-op!)
+      coopVanGroup = buildVanMesh(0xa855f7);
+      coopVanGroup.visible = false;
+      cityGroup.add(coopVanGroup);
+
+      playerCharGroup = createCharacterMesh(0x0284c7, 0xfde68a);
+      playerCharGroup.visible = false;
+      cityGroup.add(playerCharGroup);
+    }
+
+    function buildVanMesh(stripeColor) {
+      const g = new THREE.Group();
+      const vanBody = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.4, 3.8), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 }));
+      vanBody.position.y = 1.05; vanBody.castShadow = true;
+      const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.25, 0.22), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5 }));
+      bumper.position.set(0, 0.45, 1.92);
+      const smokeGrp = new THREE.Group();
+      smokeGrp.position.set(0, 1.4, 1.7);
+      for (let s = 0; s < 8; s++) {
+        const sm = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), new THREE.MeshBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.55 }));
+        sm.position.set((Math.random()-0.5)*0.4, Math.random()*0.6, (Math.random()-0.5)*0.3);
+        smokeGrp.add(sm);
+      }
+      smokeGrp.visible = false;
+      if (stripeColor === 0x0ea5e9) { vanBodyMesh = vanBody; vanBumperMesh = bumper; vanSmokeGroup = smokeGrp; }
+      g.add(bumper, smokeGrp);
+      const vanStripe = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.35, 3.82), new THREE.MeshStandardMaterial({ color: stripeColor, roughness: 0.3 }));
+      vanStripe.position.y = 0.95;
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.65, 0.1), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6 }));
+      windshield.position.set(0, 1.38, 1.88);
+      const rack = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.22, 2.0), new THREE.MeshStandardMaterial({ color: stripeColor, metalness: 0.4 }));
+      rack.position.set(0, 1.85, -0.2);
+      g.add(vanBody, vanStripe, windshield, rack);
+
+      const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 16);
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+      [[-1.0, 1.2], [1.0, 1.2], [-1.0, -1.2], [1.0, -1.2]].forEach(([wx, wz]) => {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(wx, 0.42, wz);
+        w.castShadow = true;
+        g.add(w);
+        if (stripeColor === 0x0ea5e9) vanWheels.push(w);
+      });
+      return g;
+    }
+
+    function createCharacterMesh(shirtColor, skinColor) {
+      const g = new THREE.Group();
+      const legs = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.75, 0.28), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+      legs.position.y = 0.38; legs.castShadow = true;
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.7, 0.32), new THREE.MeshStandardMaterial({ color: shirtColor }));
+      torso.position.y = 1.1; torso.castShadow = true;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 14), new THREE.MeshStandardMaterial({ color: skinColor }));
+      head.position.y = 1.68; head.castShadow = true;
+      g.add(legs, torso, head);
+      return g;
+    }
+
+    function buildRepairScene() {
+      repairGroup = new THREE.Group();
+      repairGroup.visible = false;
+      scene.add(repairGroup);
+      interactables = [];
+
+      const wall = new THREE.Mesh(
+        new THREE.BoxGeometry(14, 8, 0.4),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 })
+      );
+      wall.position.set(0, 1.2, -1.0);
+      wall.receiveShadow = true;
+      repairGroup.add(wall);
+
+      acGroup = new THREE.Group();
+      repairGroup.add(acGroup);
+
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.35, 0.9), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 }));
+      chassis.castShadow = true;
+      acGroup.add(chassis);
+
+      const cavity = new THREE.Mesh(new THREE.BoxGeometry(3.3, 1.05, 0.15), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 }));
+      cavity.position.set(0, 0, 0.41);
+      acGroup.add(cavity);
+
+      const finMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.25 });
+      for (let i = -12; i <= 4; i++) {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.75, 0.12), finMat);
+        fin.position.set(i * 0.11, 0.05, 0.47);
+        acGroup.add(fin);
+      }
+
+      filterMesh = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.75, 0.06), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.6 }));
+      filterMesh.position.set(-0.45, 0.05, 0.56); filterMesh.userData = { partId: 'filter' };
+      acGroup.add(filterMesh); interactables.push(filterMesh);
+
+      dustOverlay = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.77, 0.07), new THREE.MeshStandardMaterial({ color: 0x78552b, roughness: 1, transparent: true, opacity: 0.85 }));
+      dustOverlay.userData = { partId: 'filter' };
+      filterMesh.add(dustOverlay); interactables.push(dustOverlay);
+
+      fanGroup = new THREE.Group();
+      fanGroup.position.set(-0.45, -0.32, 0.50);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.18, 16), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5 }));
+      hub.rotation.z = Math.PI / 2; hub.userData = { partId: 'fan' };
+      fanGroup.add(hub);
+      for (let b = 0; b < 4; b++) {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.06, 0.22), new THREE.MeshStandardMaterial({ color: 0x64748b }));
+        blade.rotation.x = (b * Math.PI) / 4; blade.userData = { partId: 'fan' };
+        fanGroup.add(blade);
+      }
+      acGroup.add(fanGroup);
+      fanGroup.children.forEach(c => interactables.push(c));
+
+      pcbMesh = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.75, 0.08), new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.4, metalness: 0.2 }));
+      pcbMesh.position.set(1.05, 0.05, 0.52); pcbMesh.userData = { partId: 'pcb' };
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.22, 12), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+      cap.rotation.x = Math.PI / 2; cap.position.set(0.1, 0.15, 0.08); cap.userData = { partId: 'pcb' };
+      pcbMesh.add(cap); acGroup.add(pcbMesh); interactables.push(pcbMesh, cap);
+
+      freonValveMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.35, 16), new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.8, roughness: 0.2 }));
+      freonValveMesh.rotation.z = Math.PI / 2; freonValveMesh.position.set(1.92, -0.25, 0.1); freonValveMesh.userData = { partId: 'freon' };
+      acGroup.add(freonValveMesh); interactables.push(freonValveMesh);
+
+      sensorMesh = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.1), new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0369a1, emissiveIntensity: 0.5 }));
+      sensorMesh.position.set(1.05, -0.45, 0.53); sensorMesh.userData = { partId: 'sensor' };
+      acGroup.add(sensorMesh); interactables.push(sensorMesh);
+
+      coverMesh = new THREE.Group();
+      coverMesh.position.set(0, 0.65, 0.62);
+      const coverBody = new THREE.Mesh(new THREE.BoxGeometry(3.64, 1.38, 0.12), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 }));
+      coverBody.position.set(0, -0.65, 0); coverBody.castShadow = true; coverBody.userData = { partId: 'cover' };
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.65, 0.08, 0.13), new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.4 }));
+      stripe.position.set(0, -1.15, 0); stripe.userData = { partId: 'cover' };
+      coverMesh.add(coverBody, stripe);
+      acGroup.add(coverMesh); interactables.push(coverBody, stripe);
+
+      sparkGroup = new THREE.Group();
+      sparkGroup.position.set(1.05, 0.05, 0.65);
+      for (let i = 0; i < 14; i++) {
+        const sp = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+        sp.userData = { vel: new THREE.Vector3((Math.random()-0.5)*0.04, (Math.random()-0.2)*0.05, Math.random()*0.04) };
+        sparkGroup.add(sp);
+      }
+      acGroup.add(sparkGroup);
+
+      coolAirGroup = new THREE.Group();
+      coolAirGroup.position.set(-0.3, -0.65, 0.7);
+      for (let i = 0; i < 24; i++) {
+        const air = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.65 }));
+        air.position.set((Math.random()-0.5)*2.4, -Math.random()*1.2, Math.random()*1.5);
+        coolAirGroup.add(air);
+      }
+      acGroup.add(coolAirGroup);
+
+      // Co-op Teammate NPC standing beside AC during Online Repair!
+      coopNPCGroup = createCharacterMesh(0xa855f7, 0xfde68a);
+      coopNPCGroup.position.set(-2.5, -1.4, 0.8);
+      coopNPCGroup.rotation.y = 0.6;
+      coopNPCGroup.visible = false;
+      repairGroup.add(coopNPCGroup);
+
+      // Repairman First-Person Tool in Hand!
+      handToolGroup = new THREE.Group();
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.45, 10), new THREE.MeshStandardMaterial({ color: 0x0ea5e9 }));
+      handle.rotation.x = Math.PI / 2.5;
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.35, 8), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.8 }));
+      tip.position.set(0, 0.14, -0.32); tip.rotation.x = Math.PI / 2.5;
+      handToolGroup.add(handle, tip);
+      repairGroup.add(handToolGroup);
+    }
+
+    function applyGraphicsSettings(level) {
+      state.gfx = level;
+      if (!renderer) return;
+      if (level === 'low') {
+        renderer.setPixelRatio(0.75); renderer.shadowMap.enabled = false; pointLight.intensity = 0;
+      } else if (level === 'medium') {
+        renderer.setPixelRatio(1); renderer.shadowMap.enabled = true; dirLight.shadow.mapSize.set(1024, 1024); pointLight.intensity = 0.5;
+      } else {
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1.5, 2)); renderer.shadowMap.enabled = true; dirLight.shadow.mapSize.set(2048, 2048); pointLight.intensity = 0.9;
+      }
+      updateGraphicsButtons();
+    }
+
+    // ==================== MAIN ANIMATION LOOP ====================
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = performance.now() * 0.001;
+
+      if (state.mode === 'boot' || state.mode === 'age' || state.mode === 'menu') {
+        cityGroup.visible = true; repairGroup.visible = false;
+        const angle = t * 0.15;
+        camera.position.set(Math.sin(angle) * 34, 18, Math.cos(angle) * 34);
+        camera.lookAt(0, 1, 0);
+      } else if (state.mode === 'cutscene') {
+        cityGroup.visible = true; repairGroup.visible = false;
+        updateCutscene(t);
+      } else if (state.mode === 'city') {
+        cityGroup.visible = true; repairGroup.visible = false;
+        playerCharGroup.visible = false;
+        if (!state.paused) updateVanPhysics(t);
+        updateEngineSound(Math.abs(vanState.speed), true);
+      } else if (state.mode === 'dialogue' || state.mode === 'paid') {
+        cityGroup.visible = true; repairGroup.visible = false;
+        updateDialogueView();
+      } else if (state.mode === 'repair') {
+        cityGroup.visible = false; repairGroup.visible = true;
+        if (!state.paused) updateRepairView(t);
+      }
+
+      if (state.mode !== 'city') updateEngineSound(0, false);
+      renderer.render(scene, camera);
+    }
+
+    function startCutscene() {
+      state.mode = 'cutscene';
+      cutsceneStartTime = performance.now() * 0.001;
+      window._lastCutShot = 0;
+      document.getElementById('screen-menu').classList.add('hidden');
+      document.getElementById('screen-hud').classList.add('hidden');
+      document.getElementById('screen-cutscene').classList.remove('hidden');
+      document.getElementById('screen-cutscene').classList.add('flex');
+      vanState.x = 0; vanState.z = -18; vanState.angle = 0;
+    }
+
+    function updateCutscene(t) {
+      const elapsed = t - cutsceneStartTime;
+      const lines = I18N[state.lang].cutsceneLines;
+      const sub = document.getElementById('cutscene-subtitle');
+
+      if (elapsed < 3.6) {
+        if (window._lastCutShot !== 1) { window._lastCutShot = 1; playCutsceneSfx(1); }
+        sub.textContent = lines[0];
+        camera.position.set(-28 + elapsed * 5, 16, 24);
+        camera.lookAt(0, 4, -18);
+      } else if (elapsed < 7.4) {
+        if (window._lastCutShot !== 2) { window._lastCutShot = 2; playCutsceneSfx(2); }
+        sub.textContent = lines[1];
+        const p = elapsed - 3.6;
+        vanState.z = -18 + p * 4.7;
+        vanGroup.position.set(0, 0, vanState.z);
+        vanGroup.rotation.y = 0;
+        vanWheels.forEach(w => { w.rotation.x += 0.14; });
+        camera.position.set(7.5, 4.5, vanState.z + 8.5);
+        camera.lookAt(0, 1.2, vanState.z);
+      } else if (elapsed < 10.2) {
+        if (window._lastCutShot !== 3) { window._lastCutShot = 3; playCutsceneSfx(3); }
+        sub.textContent = lines[2];
+        vanGroup.position.set(0, 0, 0);
+        camera.position.lerp(new THREE.Vector3(0, 5.8, -11), 0.08);
+        camera.lookAt(0, 1.2, 0);
+      } else {
+        endCutscene();
+      }
+    }
+
+    function endCutscene() {
+      state.storySeen = true;
+      vanState.x = 0; vanState.z = 0; vanState.angle = 0; vanState.speed = 0;
+      document.getElementById('screen-cutscene').classList.add('hidden');
+      document.getElementById('screen-cutscene').classList.remove('flex');
+      enterCityGameplay(true);
+    }
+
+    function enterCityGameplay(isFreshStart = false) {
+      state.mode = 'city';
+      state.paused = false;
+      document.getElementById('screen-menu').classList.add('hidden');
+      document.getElementById('screen-hud').classList.remove('hidden');
+      document.getElementById('city-hud').classList.remove('hidden');
+      document.getElementById('repair-hud').classList.add('hidden');
+      vanGroup.position.set(vanState.x, 0, vanState.z);
+      vanGroup.rotation.y = vanState.angle;
+      coopVanGroup.visible = state.isOnline;
+
+      if (state.isOnline) {
+        document.getElementById('hud-coop-badge').classList.remove('hidden');
+        document.getElementById('btn-mic-toggle').classList.remove('hidden');
+        document.getElementById('btn-mic-toggle').classList.add('flex');
+        document.getElementById('btn-chat-toggle').classList.remove('hidden');
+        document.getElementById('btn-chat-toggle').classList.add('flex');
+      } else {
+        document.getElementById('hud-coop-badge').classList.add('hidden');
+        document.getElementById('btn-mic-toggle').classList.add('hidden');
+        document.getElementById('btn-chat-toggle').classList.add('hidden');
+        document.getElementById('coop-chat-box').classList.add('hidden');
+      }
+
+      if (isFreshStart) {
+        playSfx('phone');
+        showToast(I18N[state.lang].newPhoneAlert, 'sky');
+      }
+      saveGame(false);
+      renderHUD();
+    }
+
+    function updateVanPhysics(t) {
+      if (!isAnyModalOpen()) {
+        if (keys.up) vanState.speed = Math.min(0.38, vanState.speed + 0.018);
+        else if (keys.down) vanState.speed = Math.max(-0.22, vanState.speed - 0.018);
+        else vanState.speed *= 0.92;
+
+        if (Math.abs(vanState.speed) > 0.01) {
+          const dir = vanState.speed > 0 ? 1 : -1;
+          if (keys.left) vanState.angle += 0.044 * dir;
+          if (keys.right) vanState.angle -= 0.044 * dir;
+        }
+      } else {
+        vanState.speed *= 0.85;
+      }
+
+      const prevVX = vanState.x, prevVZ = vanState.z;
+      vanState.x += Math.sin(vanState.angle) * vanState.speed;
+      vanState.z += Math.cos(vanState.angle) * vanState.speed;
+      vanState.x = Math.max(-62, Math.min(62, vanState.x));
+      vanState.z = Math.max(-62, Math.min(62, vanState.z));
+
+      // Check building collisions!
+      for (const col of cityColliders) {
+        if (Math.abs(vanState.x - col.x) < col.halfW + 1.1 && Math.abs(vanState.z - col.z) < col.halfD + 1.6) {
+          const impact = Math.abs(vanState.speed);
+          vanState.x = prevVX - Math.sin(vanState.angle) * 0.45;
+          vanState.z = prevVZ - Math.cos(vanState.angle) * 0.45;
+          vanState.speed = -vanState.speed * 0.35;
+          if (impact > 0.06 && (!window._lastCrashAt || t - window._lastCrashAt > 0.6)) {
+            window._lastCrashAt = t;
+            state.vanDamage = Math.min(85, state.vanDamage + Math.round(10 + impact * 45));
+            playSfx('crash');
+            showToast(I18N[state.lang].vanCrashed, 'red');
+            updateVanDamageVisuals();
+            renderHUD();
+          }
+          break;
+        }
+      }
+      if (vanSmokeGroup && vanSmokeGroup.visible) {
+        vanSmokeGroup.children.forEach(sm => {
+          sm.position.y += 0.03;
+          if (sm.position.y > 1.3) sm.position.y = 0.1;
+        });
+      }
+
+      vanGroup.position.set(vanState.x, 0, vanState.z);
+      vanGroup.rotation.y = vanState.angle;
+      vanWheels.forEach(w => { w.rotation.x += vanState.speed * 1.4; });
+
+      // Animate Co-op Teammate Van (real peer position if connected, else patrolling)
+      if (state.isOnline && !remotePeerMoving) {
+        const ct = t * 0.35;
+        coopVanGroup.position.set(Math.cos(ct) * 20, 0, Math.sin(ct) * 20);
+        coopVanGroup.rotation.y = -ct;
+      }
+
+      if (state.cityCamMode === 0) {
+        const camBackX = vanState.x - Math.sin(vanState.angle) * 11;
+        const camBackZ = vanState.z - Math.cos(vanState.angle) * 11;
+        camera.position.x += (camBackX - camera.position.x) * 0.12;
+        camera.position.y += (6.0 - camera.position.y) * 0.12;
+        camera.position.z += (camBackZ - camera.position.z) * 0.12;
+        camera.lookAt(vanState.x, 1.2, vanState.z);
+      } else if (state.cityCamMode === 1) {
+        const hoodX = vanState.x + Math.sin(vanState.angle) * 1.55;
+        const hoodZ = vanState.z + Math.cos(vanState.angle) * 1.55;
+        camera.position.set(hoodX, 1.78, hoodZ);
+        camera.lookAt(vanState.x + Math.sin(vanState.angle) * 15, 1.4, vanState.z + Math.cos(vanState.angle) * 15);
+      } else {
+        camera.position.x += (vanState.x - camera.position.x) * 0.15;
+        camera.position.y += (32 - camera.position.y) * 0.15;
+        camera.position.z += (vanState.z - 8 - camera.position.z) * 0.15;
+        camera.lookAt(vanState.x, 0, vanState.z);
+      }
+
+      if (state.activeJobIndex !== null) {
+        const job = state.activePhoneJobs[state.activeJobIndex] || JOBS_DEF[state.activeJobIndex];
+        beaconGroup.visible = true;
+        beaconGroup.position.set(job.parkPos.x, 0, job.parkPos.z);
+        beaconGroup.children[0].scale.setScalar(1 + Math.sin(t * 5) * 0.1);
+
+        const dist = Math.hypot(vanState.x - job.parkPos.x, vanState.z - job.parkPos.z);
+        const tI = I18N[state.lang];
+        document.getElementById('gps-dist-text').textContent = `${tI.gpsDistance} ${Math.round(dist)} ${tI.gpsMeters}`;
+
+        if (dist < 3.0) enterDialogueMode('problem');
+      } else {
+        beaconGroup.visible = false;
+      }
+    }
+
+    function cycleCameraPerspective() {
+      playSfx('click');
+      if (state.mode === 'city') {
+        state.cityCamMode = (state.cityCamMode + 1) % 3;
+      } else if (state.mode === 'repair') {
+        state.repairCamMode = (state.repairCamMode + 1) % 3;
+        if (state.repairCamMode === 0) {
+          // Repairman POV (First-Person close-up)
+          targetTheta = 0.08; targetPhi = 1.42; targetDist = 3.1;
+        } else if (state.repairCamMode === 1) {
+          // Front Orbit
+          targetTheta = 0.28; targetPhi = 1.28; targetDist = 5.4;
+        } else {
+          // Side Freon Valve View
+          targetTheta = 1.45; targetPhi = 1.35; targetDist = 4.6;
+        }
+      }
+      renderHUD();
+    }
+
+    function updateDialogueView() {
+      const job = state.activePhoneJobs[state.activeJobIndex] || JOBS_DEF[state.activeJobIndex];
+      const npc = customerNPCs[job.locIdx !== undefined ? job.locIdx : state.activeJobIndex];
+      playerCharGroup.visible = true;
+      playerCharGroup.position.set(job.parkPos.x, 0, job.parkPos.z);
+      playerCharGroup.lookAt(npc.position.x, 0, npc.position.z);
+
+      const midX = (npc.position.x + playerCharGroup.position.x) / 2;
+      const midZ = (npc.position.z + playerCharGroup.position.z) / 2;
+      camera.position.lerp(new THREE.Vector3(midX + 3.5, 3.2, midZ + 4.5), 0.12);
+      camera.lookAt(npc.position.x, 1.4, npc.position.z);
+
+      const headPos = new THREE.Vector3(npc.position.x, 2.35, npc.position.z);
+      headPos.project(camera);
+      const sx = (headPos.x * 0.5 + 0.5) * window.innerWidth;
+      const sy = (-(headPos.y * 0.5) + 0.5) * window.innerHeight;
+      const bubble = document.getElementById('customer-bubble-wrap');
+      bubble.style.left = Math.max(150, Math.min(window.innerWidth - 150, sx)) + 'px';
+      bubble.style.top = Math.max(180, Math.min(window.innerHeight - 40, sy)) + 'px';
+    }
+
+    function updateRepairView(t) {
+      camTheta += (targetTheta - camTheta) * 0.14;
+      camPhi += (targetPhi - camPhi) * 0.14;
+      camDist += (targetDist - camDist) * 0.14;
+
+      camera.position.x = camDist * Math.sin(camPhi) * Math.sin(camTheta);
+      camera.position.y = camDist * Math.cos(camPhi) + 0.2;
+      camera.position.z = camDist * Math.sin(camPhi) * Math.cos(camTheta);
+      camera.lookAt(0, 0, 0);
+
+      // Show 3D Tool in Hand in Repairman POV (mode 0)
+      handToolGroup.visible = state.repairCamMode === 0;
+      if (handToolGroup.visible) {
+        if (toolSwing > 0) toolSwing *= 0.85;
+        const bob = Math.sin(t * 3) * 0.025;
+        handToolGroup.position.set(
+          camera.position.x * 0.72 + 0.45,
+          camera.position.y * 0.72 - 0.35 + bob,
+          camera.position.z * 0.72 - 0.35
+        );
+        handToolGroup.lookAt(0, 0, 0.5);
+        handToolGroup.rotation.x -= toolSwing;
+      }
+
+      coopNPCGroup.visible = state.isOnline;
+
+      const targetRot = state.coverOpen ? -Math.PI * 0.58 : 0;
+      coverMesh.rotation.x += (targetRot - coverMesh.rotation.x) * 0.14;
+
+      const fanBroken = state.faultsStatus.fan === false;
+      if (fanBroken) fanGroup.rotation.x += Math.sin(t * 28) * 0.03;
+      else if (!state.coverOpen || state.jobCompleted) fanGroup.rotation.x += 0.18;
+
+      sparkGroup.visible = state.faultsStatus.pcb === false && state.coverOpen;
+      if (sparkGroup.visible) {
+        sparkGroup.children.forEach(sp => {
+          sp.position.add(sp.userData.vel);
+          if (sp.position.length() > 0.45) sp.position.set(0, 0, 0);
+        });
+      }
+
+      coolAirGroup.visible = state.jobCompleted && !state.coverOpen;
+      if (coolAirGroup.visible) {
+        coolAirGroup.children.forEach(air => {
+          air.position.z += 0.028; air.position.y -= 0.014;
+          if (air.position.z > 1.8) air.position.set((Math.random()-0.5)*2.4, 0, 0);
+        });
+      }
+
+      if (state.faultsStatus.sensor === false) {
+        sensorMesh.material.emissive.setHex(Math.sin(t*8) > 0 ? 0xef4444 : 0x450a0a);
+      } else {
+        sensorMesh.material.emissive.setHex(0x0284c7);
+      }
+    }
+
+    // ==================== DIALOGUE, CO-OP & REPAIR FLOW ====================
+    function enterDialogueMode(phase) {
+      vanState.speed = 0;
+      state.mode = phase === 'problem' ? 'dialogue' : 'paid';
+      const t = I18N[state.lang];
+      const jobObj = state.activePhoneJobs[state.activeJobIndex]; const jobText = jobObj ? jobObj[state.lang] : t.jobs[state.activeJobIndex];
+
+      document.getElementById('city-hud').classList.add('hidden');
+      document.getElementById('repair-hud').classList.add('hidden');
+      const bubble = document.getElementById('customer-bubble-wrap');
+      bubble.classList.remove('hidden');
+
+      document.getElementById('bubble-customer-name').textContent = `${jobText.client} (${jobText.district})`;
+      document.getElementById('bubble-mood').textContent = phase === 'problem' ? '🥵' : '🥳';
+      document.getElementById('bubble-message-text').textContent = phase === 'problem' ? jobText.bubbleProblem : jobText.bubbleThanks;
+      document.getElementById('btn-bubble-action').textContent = phase === 'problem' ? t.btnStartRepair : t.btnCollectPay;
+    }
+
+    function startRepairFromDialogue() {
+      document.getElementById('customer-bubble-wrap').classList.add('hidden');
+      playSfx('click');
+      showLoading(I18N[state.lang].loadingRepair, false, () => {
+        state.mode = 'repair';
+        state.repairCamMode = 0; // Default to Repairman POV!
+        targetTheta = 0.08; targetPhi = 1.42; targetDist = 3.1;
+        const job = state.activePhoneJobs[state.activeJobIndex] || JOBS_DEF[state.activeJobIndex];
+        state.coverOpen = false;
+        state.jobCompleted = false;
+        state.freonCharge = 0;
+        state.faultsStatus = {};
+        job.faults.forEach(f => state.faultsStatus[f] = false);
+        dustOverlay.visible = state.faultsStatus.filter === false;
+        document.getElementById('action-progress-wrap').classList.add('hidden');
+        document.getElementById('repair-hud').classList.remove('hidden');
+        renderHUD();
+
+        // In Online Co-op, teammate Omar helps fix 1 extra fault if job has >1 fault!
+        clearTimeout(coopHelpTimer);
+        if (state.isOnline && job.faults.length > 1) {
+          coopHelpTimer = setTimeout(() => {
+            if (state.mode !== 'repair' || state.jobCompleted) return;
+            const unfixed = job.faults.find(f => state.faultsStatus[f] === false);
+            if (unfixed) {
+              state.faultsStatus[unfixed] = true;
+              if (unfixed === 'filter') dustOverlay.visible = false;
+              playSfx('fix');
+              const tI = I18N[state.lang];
+              showToast(`${tI.coopHelped} ${tI.parts[unfixed]}`, 'sky');
+              appendChatMessage('Omar_Tech', `${tI.partFixed} ${tI.parts[unfixed]} 👍`, 'text-sky-300');
+              renderHUD();
+              checkJobCompletion();
+            }
+          }, 6500);
+        }
+      });
+    }
+
+    function collectPaymentAndReturn() {
+      clearTimeout(coopHelpTimer);
+      document.getElementById('customer-bubble-wrap').classList.add('hidden');
+      const job = state.activePhoneJobs[state.activeJobIndex] || JOBS_DEF[state.activeJobIndex];
+      state.money += job.reward;
+      state.rep += job.rep;
+      state.activeJobIndex = null;
+      state.unreadRequests = 1;
+      generateFreshPhoneJobs();
+      saveGame(false);
+      playSfx('win');
+      showToast(`+$${job.reward} • +${job.rep} ⭐`, 'emerald');
+      setTimeout(() => showToast(I18N[state.lang].newPhoneAlert, 'sky'), 1300);
+
+      state.mode = 'city';
+      document.getElementById('city-hud').classList.remove('hidden');
+      renderHUD();
+    }
+
+
+    function updateVanDamageVisuals() {
+      if (!vanBumperMesh || !vanBodyMesh || !vanSmokeGroup) return;
+      const dmg = state.vanDamage / 100;
+      vanBumperMesh.rotation.z = dmg * 0.28;
+      vanBumperMesh.position.y = 0.45 - dmg * 0.12;
+      vanBodyMesh.rotation.z = dmg * 0.07;
+      vanSmokeGroup.visible = state.vanDamage >= 25;
+    }
+
+    function resetRepairCamera() {
+      state.repairCamMode = 0;
+      targetTheta = 0.08; targetPhi = 1.42; targetDist = 3.1;
+      renderHUD();
+    }
+
+    function togglePause(forceState) {
+      if (['boot','age','menu','cutscene'].includes(state.mode)) return;
+      state.paused = forceState !== undefined ? forceState : !state.paused;
+      playSfx('click');
+      if (state.paused) openModal('modal-pause');
+      else closeModal('modal-pause');
+    }
+
+    // ==================== 3D REPAIR INTERACTION ====================
+    function getPartFromEvent(e) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(interactables, false);
+      return hits.length > 0 ? hits[0].object.userData.partId : null;
+    }
+
+    function updateHover(e) {
+      const tip = document.getElementById('hover-tooltip');
+      if (state.mode !== 'repair' || state.paused || isDragging || isAnyModalOpen()) {
+        tip.classList.add('hidden');
+        return;
+      }
+      const part = getPartFromEvent(e);
+      if (part) {
+        tip.textContent = I18N[state.lang].parts[part] || part;
+        tip.style.left = (e.clientX + 14) + 'px';
+        tip.style.top = (e.clientY - 12) + 'px';
+        tip.classList.remove('hidden');
+        renderer.domElement.style.cursor = 'pointer';
+      } else {
+        tip.classList.add('hidden');
+        renderer.domElement.style.cursor = 'grab';
+      }
+    }
+
+    function handle3DClick(e) {
+      const part = getPartFromEvent(e);
+      if (!part) return;
+      toolSwing = 0.65;
+      const t = I18N[state.lang];
+      const tool = state.selectedTool;
+
+      if (part === 'cover') {
+        if (tool !== 'screwdriver') {
+          playSfx('error'); showToast(`${t.wrongTool} ${t.tools.screwdriver.name}`, 'amber'); return;
+        }
+        state.coverOpen = !state.coverOpen;
+        playSfx('click'); checkJobCompletion(); return;
+      }
+
+      if (part !== 'freon' && !state.coverOpen) {
+        playSfx('error'); showToast(t.needOpenCover, 'amber'); return;
+      }
+      if (state.faultsStatus[part] !== false) { playSfx('click'); return; }
+
+      const requiredToolMap = { filter: 'brush', fan: 'wrench', pcb: 'multimeter', freon: 'freon', sensor: 'tablet' };
+      const reqTool = requiredToolMap[part];
+      if (tool !== reqTool) {
+        playSfx('error'); showToast(`${t.wrongTool} ${t.tools[reqTool].name}`, 'red'); return;
+      }
+
+      if (part === 'freon') {
+        state.freonCharge += 34;
+        const wrap = document.getElementById('action-progress-wrap');
+        wrap.classList.remove('hidden');
+        document.getElementById('action-progress-label').textContent = t.parts.freon;
+        const pct = Math.min(100, state.freonCharge);
+        document.getElementById('action-progress-val').textContent = pct + '%';
+        document.getElementById('action-progress-bar').style.width = pct + '%';
+        playSfx('freon');
+        if (state.freonCharge < 100) return;
+        setTimeout(() => wrap.classList.add('hidden'), 600);
+      }
+
+      state.faultsStatus[part] = true;
+      if (state.isOnline) broadcastP2P({ type: 'fix', part, name: myPlayerName });
+      if (part === 'filter') dustOverlay.visible = false;
+      playSfx('fix');
+      showToast(`${t.partFixed} ${t.parts[part]}`, 'emerald');
+      renderHUD();
+      checkJobCompletion();
+    }
+
+    function checkJobCompletion() {
+      const allFixed = Object.values(state.faultsStatus).every(v => v === true);
+      if (allFixed && !state.jobCompleted) {
+        if (state.coverOpen) {
+          showToast(I18N[state.lang].needCloseCover, 'sky');
+          return;
+        }
+        state.jobCompleted = true;
+        playSfx('win');
+        setTimeout(() => enterDialogueMode('paid'), 1200);
+      }
+    }
+
+    // ==================== LOADING SCREEN ====================
+    let tipInterval = null;
+    function showLoading(statusText, useBootTips, onDone) {
+      if (typeof useBootTips === 'function') { onDone = useBootTips; useBootTips = false; }
+      const scr = document.getElementById('screen-loading');
+      const bar = document.getElementById('loading-bar');
+      document.getElementById('loading-status').textContent = statusText;
+      bar.style.width = '0%';
+      scr.classList.remove('hidden');
+      scr.classList.add('flex');
+
+      const tips = useBootTips ? I18N[state.lang].bootTips : I18N[state.lang].tips;
+      let tipIdx = 0;
+      document.getElementById('loading-tip-text').textContent = tips[tipIdx];
+      clearInterval(tipInterval);
+      tipInterval = setInterval(() => {
+        tipIdx = (tipIdx + 1) % tips.length;
+        document.getElementById('loading-tip-text').textContent = tips[tipIdx];
+      }, 1150);
+
+      let prog = 0;
+      const timer = setInterval(() => {
+        prog += Math.floor(Math.random() * 20) + 15;
+        if (prog >= 100) {
+          bar.style.width = '100%';
+          clearInterval(timer);
+          clearInterval(tipInterval);
+          setTimeout(() => {
+            scr.classList.add('hidden');
+            scr.classList.remove('flex');
+            onDone();
+          }, 260);
+        } else {
+          bar.style.width = prog + '%';
+        }
+      }, 200);
+    }
+
+    // ==================== CHAT & UI RENDERING ====================
+    function appendChatMessage(sender, msg, colorClass='text-white') {
+      const box = document.getElementById('chat-messages');
+      const row = document.createElement('div');
+      row.className = 'bg-slate-900/70 rounded-lg px-2 py-1';
+      row.innerHTML = `<span class="font-black ${colorClass}">${sender}:</span> <span class="text-slate-200"></span>`;
+      row.querySelector('span:last-child').textContent = msg;
+      box.appendChild(row);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function applyLanguage(lang) {
+      state.lang = lang;
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+      const t = I18N[lang];
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (t[key]) el.textContent = t[key];
+      });
+      updateGraphicsButtons();
+      if (!['boot','age','menu'].includes(state.mode)) renderHUD();
+      if (!document.getElementById('modal-shop').classList.contains('hidden')) renderShop();
+      if (!document.getElementById('modal-phone').classList.contains('hidden')) renderPhoneJobs();
+    }
+
+    function updateGraphicsButtons() {
+      const t = I18N[state.lang];
+      const map = { low: t.gfxLow, medium: t.gfxMed, high: t.gfxHigh };
+      document.getElementById('gfx-current-badge').textContent = map[state.gfx];
+      document.querySelectorAll('.gfx-btn').forEach(btn => {
+        const active = btn.dataset.gfx === state.gfx;
+        btn.className = `gfx-btn py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition ${
+          active ? 'bg-sky-500 text-slate-950 border-sky-400' : 'border-slate-600/60 bg-slate-800/70 text-slate-200 hover:bg-slate-700'
+        }`;
+      });
+    }
+
+    function refreshMainMenuButtons() {
+      const contBtn = document.getElementById('btn-continue');
+      if (state.storySeen) contBtn.classList.remove('hidden');
+      else contBtn.classList.add('hidden');
+    }
+
+    function renderHUD() {
+      const t = I18N[state.lang];
+      document.getElementById('hud-money').textContent = `$${state.money}`;
+      document.getElementById('hud-rep').textContent = state.rep;
+      const hp = Math.max(15, 100 - state.vanDamage);
+      const hpEl = document.getElementById('van-hp-text');
+      const fixBtn = document.getElementById('btn-fix-van');
+      if (hpEl) hpEl.textContent = hp + '%';
+      if (fixBtn) fixBtn.classList.toggle('hidden', state.vanDamage === 0);
+
+      document.getElementById('mic-icon').textContent = state.micOn ? '🎙️' : '🔇';
+      document.getElementById('mic-status').textContent = state.micOn ? t.micOn : t.micOff;
+      document.getElementById('btn-mic-toggle').classList.toggle('border-emerald-400', state.micOn);
+
+      const camLabel = document.getElementById('cam-mode-label');
+      if (state.mode === 'repair') {
+        camLabel.textContent = [t.camRepairTech, t.camRepairFront, t.camRepairSide][state.repairCamMode];
+      } else {
+        camLabel.textContent = [t.camChase, t.camHood, t.camTop][state.cityCamMode];
+      }
+
+      const badge = document.getElementById('phone-badge');
+      if (state.unreadRequests > 0 && state.activeJobIndex === null) {
+        badge.textContent = state.unreadRequests; badge.classList.remove('hidden');
+      } else badge.classList.add('hidden');
+
+      if (state.activeJobIndex === null) {
+        document.getElementById('gps-status-text').textContent = t.gpsOpenPhone;
+        document.getElementById('gps-dist-text').textContent = '';
+      } else {
+        const jObj = state.activePhoneJobs[state.activeJobIndex];
+        const jText = jObj ? jObj[state.lang] : t.jobs[state.activeJobIndex];
+        document.getElementById('gps-status-text').textContent = `${t.gpsDriveTo} ${jText.client} (${jText.district})`;
+      }
+
+      if (state.mode === 'repair' && state.activeJobIndex !== null) {
+        const job = JOBS_DEF[state.activeJobIndex];
+        const jobObj = state.activePhoneJobs[state.activeJobIndex]; const jobText = jobObj ? jobObj[state.lang] : t.jobs[state.activeJobIndex];
+        document.getElementById('job-title-hud').textContent = jobText.title;
+        document.getElementById('job-reward-hud').textContent = `+$${job.reward} • ${jobText.tier}`;
+
+        document.getElementById('faults-list').innerHTML = job.faults.map(f => {
+          const done = state.faultsStatus[f] === true;
+          return `
+            <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg ${done ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800/75 text-slate-200'}">
+              <span class="font-semibold">${t.parts[f]}</span>
+              <span>${done ? '✅' : '⚠️'}</span>
+            </div>
+          `;
+        }).join('');
+
+        const dock = document.getElementById('tools-dock');
+        dock.innerHTML = TOOLS_DEF.map(tool => {
+          const owned = state.ownedTools.includes(tool.id);
+          const active = state.selectedTool === tool.id;
+          return `
+            <button data-tool="${tool.id}" ${!owned ? 'disabled' : ''}
+              class="tool-btn shrink-0 flex flex-col items-center justify-center px-3 py-2 rounded-xl border ${
+                !owned ? 'opacity-40 border-slate-700 bg-slate-900/60 cursor-not-allowed' :
+                active ? 'active text-white cursor-pointer' : 'border-slate-700/80 bg-slate-800/70 text-slate-200 hover:bg-slate-700/80 cursor-pointer'
+              }">
+              <span class="text-xl mb-0.5">${owned ? tool.icon : '🔒'}</span>
+              <span class="text-[10px] font-bold whitespace-nowrap">${t.tools[tool.id].name}</span>
+            </button>
+          `;
+        }).join('');
+
+        dock.querySelectorAll('[data-tool]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.tool;
+            if (!state.ownedTools.includes(id)) return;
+            state.selectedTool = id; playSfx('click'); renderHUD();
+          });
+        });
+      }
+    }
+
+    function renderPhoneJobs() {
+      const t = I18N[state.lang];
+      state.unreadRequests = 0; renderHUD();
+      const list = document.getElementById('phone-jobs-list');
+      if (!state.activePhoneJobs.length) generateFreshPhoneJobs();
+      list.innerHTML = state.activePhoneJobs.map((job, idx) => {
+        const info = job[state.lang];
+        const missing = job.reqTools.filter(rt => !state.ownedTools.includes(rt));
+        const locked = missing.length > 0;
+        const isCurrent = state.activeJobIndex === idx;
+
+        return `
+          <div class="rounded-2xl p-3.5 bg-slate-800/85 border ${isCurrent ? 'border-sky-400' : 'border-slate-700'} flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="font-black text-white text-xs">${info.client} • ${info.district}</span>
+              <span class="text-xs font-black text-emerald-300">+$${job.reward}</span>
+            </div>
+            <div class="bg-slate-900/80 rounded-xl p-2.5 text-[11px] text-slate-200 leading-relaxed border border-slate-700/60">
+              "${info.phoneMsg}"
+            </div>
+            ${locked ? `<div class="text-[10px] text-rose-300 font-bold">🔒 ${t.lockedNeed} ${missing.map(m => t.tools[m].name).join('، ')}</div>` : ''}
+            <button data-pjob="${idx}" ${locked ? 'disabled' : ''}
+              class="w-full py-2 rounded-xl text-xs font-black transition ${
+                locked ? 'bg-slate-700 text-slate-500 cursor-not-allowed' :
+                isCurrent ? 'bg-sky-500/25 text-sky-200 border border-sky-400/50 cursor-default' :
+                'bg-sky-500 hover:bg-sky-400 text-slate-950 cursor-pointer'
+              }">
+              ${isCurrent ? t.activeJob : t.acceptJob}
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      list.querySelectorAll('[data-pjob]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.dataset.pjob, 10);
+          state.activeJobIndex = idx;
+          saveGame(false); playSfx('click'); closeModal('modal-phone');
+          if (state.mode !== 'city') {
+            document.getElementById('customer-bubble-wrap').classList.add('hidden');
+            document.getElementById('repair-hud').classList.add('hidden');
+            document.getElementById('city-hud').classList.remove('hidden');
+            state.mode = 'city';
+          }
+          renderHUD();
+        });
+      });
+    }
+
+    function renderShop() {
+      const t = I18N[state.lang];
+      const grid = document.getElementById('shop-grid');
+      grid.innerHTML = TOOLS_DEF.map(tool => {
+        const owned = state.ownedTools.includes(tool.id);
+        const info = t.tools[tool.id];
+        const canBuy = !owned && state.money >= tool.price;
+        return `
+          <div class="glass-light rounded-2xl p-4 flex flex-col justify-between gap-3 border ${owned ? 'border-emerald-400/35' : 'border-slate-700'}">
+            <div class="flex items-start gap-3">
+              <div class="w-12 h-12 rounded-xl bg-slate-800 flex items-center justify-center text-2xl shrink-0">${tool.icon}</div>
+              <div>
+                <div class="font-extrabold text-white text-sm">${info.name}</div>
+                <p class="text-xs text-slate-300 mt-0.5 leading-relaxed">${info.desc}</p>
+              </div>
+            </div>
+            <button data-buy="${tool.id}" ${owned ? 'disabled' : ''}
+              class="w-full py-2 rounded-xl text-xs font-black transition ${
+                owned ? 'bg-emerald-500/20 text-emerald-300 cursor-default' :
+                canBuy ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer' :
+                'bg-slate-700 text-slate-400 cursor-pointer'
+              }">
+              ${owned ? t.owned : `${t.buyFor} $${tool.price}`}
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('[data-buy]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.buy;
+          const tool = TOOLS_DEF.find(x => x.id === id);
+          if (!tool || state.ownedTools.includes(id)) return;
+          if (state.money < tool.price) { playSfx('error'); showToast(t.notEnoughMoney, 'red'); return; }
+          state.money -= tool.price;
+          state.ownedTools.push(id);
+          state.selectedTool = id;
+          generateFreshPhoneJobs(); saveGame(false); playSfx('buy');
+          showToast(`${t.boughtTool} ${t.tools[id].name}`, 'emerald');
+          renderShop(); renderHUD();
+        });
+      });
+    }
+
+    // ==================== HELPERS & EVENTS ====================
+    function openModal(id) {
+      const el = document.getElementById(id);
+      el.classList.remove('hidden'); el.classList.add('flex');
+    }
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      el.classList.add('hidden'); el.classList.remove('flex');
+    }
+    function isAnyModalOpen() {
+      return ['modal-age','screen-menu','modal-online','screen-loading','modal-pause','modal-phone','modal-shop']
+        .some(id => !document.getElementById(id).classList.contains('hidden'));
+    }
+
+    function showToast(msg, color='sky') {
+      const box = document.getElementById('toast-box');
+      const div = document.createElement('div');
+      const colors = {
+        sky: 'border-sky-400/50 text-sky-200',
+        emerald: 'border-emerald-400/50 text-emerald-200',
+        amber: 'border-amber-400/50 text-amber-200',
+        red: 'border-rose-400/50 text-rose-200'
+      };
+      div.className = `px-4 py-2 rounded-xl glass border ${colors[color] || colors.sky} text-xs sm:text-sm font-bold shadow-xl transition-all`;
+      div.textContent = msg;
+      box.appendChild(div);
+      setTimeout(() => { div.style.opacity = '0'; setTimeout(() => div.remove(), 250); }, 2300);
+    }
+
+    function bindHoldButton(id, keyName) {
+      const el = document.getElementById(id);
+      const setTrue = (e) => { e.preventDefault(); ensureAudio(); keys[keyName] = true; };
+      const setFalse = (e) => { if (e && e.cancelable) e.preventDefault(); keys[keyName] = false; };
+      el.addEventListener('pointerdown', setTrue);
+      el.addEventListener('pointerup', setFalse);
+      el.addEventListener('pointerleave', setFalse);
+      el.addEventListener('pointercancel', setFalse);
+      el.addEventListener('touchstart', setTrue, { passive: false });
+      el.addEventListener('touchend', setFalse, { passive: false });
+      el.addEventListener('touchcancel', setFalse, { passive: false });
+    }
+
+    window.addEventListener('load', () => {
+      loadSaveData();
+      generateFreshPhoneJobs();
+      init3D();
+      applyLanguage(state.lang);
+      refreshMainMenuButtons();
+      document.getElementById('sound-icon-menu').textContent = state.sound ? '🔊' : '🔇';
+      document.getElementById('sound-icon-pause').textContent = state.sound ? '🔊' : '🔇';
+
+      // 1. Initial Boot Loading Screen with new tips -> then Age Setup (once) -> Main Menu
+      showLoading(I18N[state.lang].loadingBoot, true, () => {
+        if (!state.playerAge) {
+          state.mode = 'age';
+          openModal('modal-age');
+        } else {
+          state.mode = 'menu';
+          openModal('screen-menu');
+        }
+      });
+
+      // Age Modal Events
+      const ageSlider = document.getElementById('age-slider');
+      const ageDisplay = document.getElementById('age-display');
+      ageSlider.addEventListener('input', () => { ageDisplay.textContent = ageSlider.value; });
+      document.querySelectorAll('.age-preset').forEach(btn => {
+        btn.addEventListener('click', () => {
+          ageSlider.value = btn.dataset.age;
+          ageDisplay.textContent = btn.dataset.age;
+        });
+      });
+      document.getElementById('btn-age-confirm').addEventListener('click', () => {
+        state.playerAge = parseInt(ageSlider.value, 10);
+        writePersist(AGE_KEY, String(state.playerAge));
+        playSfx('buy');
+        closeModal('modal-age');
+        state.mode = 'menu';
+        openModal('screen-menu');
+      });
+
+      // Language & Sound
+      document.getElementById('btn-menu-lang').addEventListener('click', () => {
+        playSfx('click'); applyLanguage(state.lang === 'ar' ? 'en' : 'ar'); saveGame(false);
+      });
+      document.getElementById('btn-pause-lang').addEventListener('click', () => {
+        playSfx('click'); applyLanguage(state.lang === 'ar' ? 'en' : 'ar'); saveGame(false);
+      });
+      const toggleSound = () => {
+        state.sound = !state.sound;
+        const icon = state.sound ? '🔊' : '🔇';
+        document.getElementById('sound-icon-menu').textContent = icon;
+        document.getElementById('sound-icon-pause').textContent = icon;
+        if (state.sound) playSfx('click');
+        saveGame(false);
+      };
+      document.getElementById('btn-menu-sound').addEventListener('click', toggleSound);
+      document.getElementById('btn-pause-sound').addEventListener('click', toggleSound);
+
+      document.querySelectorAll('.gfx-btn').forEach(btn => {
+        btn.addEventListener('click', () => { playSfx('click'); applyGraphicsSettings(btn.dataset.gfx); saveGame(false); });
+      });
+
+      // Main Menu Mode Buttons
+      document.getElementById('btn-continue').addEventListener('click', () => {
+        ensureAudio(); playSfx('click'); state.isOnline = false;
+        showLoading(I18N[state.lang].loadingStart, false, () => enterCityGameplay(false));
+      });
+      document.getElementById('btn-new-game').addEventListener('click', () => {
+        ensureAudio(); playSfx('click'); state.isOnline = false;
+        resetProgressForNewGame();
+        showLoading(I18N[state.lang].loadingStart, false, () => startCutscene());
+      });
+      document.getElementById('btn-online-mode').addEventListener('click', () => {
+        ensureAudio(); playSfx('click'); openModal('modal-online');
+      });
+      document.getElementById('btn-close-online').addEventListener('click', () => closeModal('modal-online'));
+      document.getElementById('btn-host-room').addEventListener('click', hostOnlineRoom);
+      document.getElementById('btn-join-room').addEventListener('click', joinOnlineRoom);
+      document.getElementById('btn-copy-code').addEventListener('click', () => {
+        const code = document.getElementById('online-room-code').textContent;
+        if (navigator.clipboard) navigator.clipboard.writeText(code).catch(()=>{});
+        else { const ta = document.createElement('textarea'); ta.value = code; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+        showToast(state.lang === 'ar' ? 'تم نسخ كود الغرفة!' : 'Room code copied!', 'sky');
+      });
+      document.getElementById('btn-start-online').addEventListener('click', () => {
+        playSfx('buy'); closeModal('modal-online'); state.isOnline = true;
+        appendChatMessage('Omar_Tech', state.lang === 'ar' ? 'أهلاً! مستعد نصلح مكيفات المدينة سوا 🚐' : 'Hey! Ready to fix ACs together 🚐', 'text-sky-300');
+        showLoading(I18N[state.lang].loadingStart, false, () => enterCityGameplay(true));
+      });
+
+      document.getElementById('btn-cutscene-skip').addEventListener('click', () => { playSfx('click'); endCutscene(); });
+
+      // Pause Menu Events
+      document.getElementById('btn-pause').addEventListener('click', () => togglePause(true));
+      document.getElementById('btn-pause-resume').addEventListener('click', () => togglePause(false));
+      document.getElementById('btn-pause-save').addEventListener('click', () => saveGame(true));
+      document.getElementById('btn-pause-exit').addEventListener('click', () => {
+        clearTimeout(coopHelpTimer);
+        saveGame(false);
+        state.paused = false; closeModal('modal-pause'); state.mode = 'menu';
+        document.getElementById('customer-bubble-wrap').classList.add('hidden');
+        document.getElementById('screen-hud').classList.add('hidden');
+        openModal('screen-menu');
+        refreshMainMenuButtons();
+      });
+
+      // Mic & Chat
+      document.getElementById('btn-mic-toggle').addEventListener('click', toggleMic);
+      document.getElementById('btn-chat-toggle').addEventListener('click', () => {
+        playSfx('click');
+        const box = document.getElementById('coop-chat-box');
+        box.classList.toggle('hidden'); box.classList.toggle('flex');
+      });
+      document.getElementById('btn-chat-close').addEventListener('click', () => {
+        document.getElementById('coop-chat-box').classList.add('hidden');
+        document.getElementById('coop-chat-box').classList.remove('flex');
+      });
+      document.getElementById('chat-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const inp = document.getElementById('chat-input');
+        const txt = inp.value.trim();
+        if (!txt) return;
+        appendChatMessage(myPlayerName || (state.lang === 'ar' ? 'أنت' : 'You'), txt, 'text-emerald-300');
+        inp.value = '';
+        playSfx('click');
+        if (p2pConns.length > 0) {
+          broadcastP2P({ type: 'chat', name: myPlayerName, text: txt });
+        } else {
+          setTimeout(() => {
+            const reply = state.lang === 'ar' ? 'تم! أنا قريب من الحي وسأساعدك 👍' : 'Copy that! Heading over to help 👍';
+            appendChatMessage('Lina_Cool', reply, 'text-amber-300');
+          }, 900);
+        }
+      });
+
+      // Camera & HUD Buttons
+      document.getElementById('btn-cam-mode').addEventListener('click', cycleCameraPerspective);
+      document.getElementById('btn-fix-van').addEventListener('click', () => {
+        if (state.money < 15) { playSfx('error'); showToast(I18N[state.lang].notEnoughMoney, 'red'); return; }
+        state.money -= 15;
+        state.vanDamage = 0;
+        updateVanDamageVisuals();
+        playSfx('fix');
+        showToast(I18N[state.lang].vanRepaired, 'emerald');
+        renderHUD();
+      });
+      document.getElementById('btn-cam-reset').addEventListener('click', () => { playSfx('click'); resetRepairCamera(); });
+      document.getElementById('btn-open-phone').addEventListener('click', () => { playSfx('click'); renderPhoneJobs(); openModal('modal-phone'); });
+      document.getElementById('btn-close-phone').addEventListener('click', () => closeModal('modal-phone'));
+      document.getElementById('btn-open-shop').addEventListener('click', () => { playSfx('click'); renderShop(); openModal('modal-shop'); });
+      document.getElementById('btn-close-shop').addEventListener('click', () => closeModal('modal-shop'));
+
+      document.getElementById('btn-bubble-action').addEventListener('click', () => {
+        if (state.mode === 'dialogue') startRepairFromDialogue();
+        else if (state.mode === 'paid') collectPaymentAndReturn();
+      });
+
+      bindHoldButton('drive-up', 'up');
+      bindHoldButton('drive-down', 'down');
+      bindHoldButton('drive-left', 'left');
+      bindHoldButton('drive-right', 'right');
+      document.getElementById('rep-rot-l').addEventListener('click', () => { targetTheta -= 0.4; });
+      document.getElementById('rep-rot-r').addEventListener('click', () => { targetTheta += 0.4; });
+      document.getElementById('rep-zoom-in').addEventListener('click', () => { targetDist = Math.max(2.6, targetDist - 0.6); });
+      document.getElementById('rep-zoom-out').addEventListener('click', () => { targetDist = Math.min(9.5, targetDist + 0.6); });
+
+      window.addEventListener('keydown', (e) => {
+        if (document.activeElement === document.getElementById('chat-input')) return;
+        const k = e.key.toLowerCase();
+        if (e.key === 'Escape') { togglePause(); return; }
+        if (k === 'c' && !isAnyModalOpen() && (state.mode === 'city' || state.mode === 'repair')) {
+          cycleCameraPerspective(); return;
+        }
+        if (k === 'w' || e.key === 'ArrowUp') keys.up = true;
+        if (k === 's' || e.key === 'ArrowDown') keys.down = true;
+        if (k === 'a' || e.key === 'ArrowLeft') keys.left = true;
+        if (k === 'd' || e.key === 'ArrowRight') keys.right = true;
+
+        if (state.mode === 'repair' && !state.paused && !isAnyModalOpen()) {
+          const tool = TOOLS_DEF.find(t => t.key === e.key);
+          if (tool && state.ownedTools.includes(tool.id)) {
+            state.selectedTool = tool.id; playSfx('click'); renderHUD();
+          }
+        }
+      });
+      window.addEventListener('keyup', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'w' || e.key === 'ArrowUp') keys.up = false;
+        if (k === 's' || e.key === 'ArrowDown') keys.down = false;
+        if (k === 'a' || e.key === 'ArrowLeft') keys.left = false;
+        if (k === 'd' || e.key === 'ArrowRight') keys.right = false;
+      });
+    });
+  </script>
+</body>
+</html>
