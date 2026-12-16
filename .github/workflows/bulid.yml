@@ -11,7 +11,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/upload-artifact@v4
+        uses: actions/checkout@v4
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -34,9 +34,9 @@ jobs:
         run: |
           mkdir -p www
           if [ -f index.html ]; then
-            cp index.html www/index.html
+            cp -r . www/ 2>/dev/null || true
           else
-            HTML_FILE=$(find . -maxdepth 2 -name "*.html" ! -path "./www/*" | head -n 1)
+            HTML_FILE=$(find . -maxdepth 2 -name "*.html" ! -path "./www/*" ! -path "./android/*" ! -path "./node_modules/*" | head -n 1)
             if [ -z "$HTML_FILE" ]; then
               echo "No .html file found in the repo root. Make sure your game file is committed." >&2
               exit 1
@@ -49,10 +49,9 @@ jobs:
         run: |
           cat > capacitor.config.json << 'EOF'
           {
-            "appId": "com.craftrunner.game",
-            "appName": "Craft Runner 3D",
-            "webDir": "www",
-            "bundledWebRuntime": false
+            "appId": "com.sofian.newgame",
+            "appName": "New Game",
+            "webDir": "www"
           }
           EOF
 
@@ -72,5 +71,5 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ac-repair-simulator
-          path: android/app/build/outputs/apk/debug/my-game.apk
+          name: new-game-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
