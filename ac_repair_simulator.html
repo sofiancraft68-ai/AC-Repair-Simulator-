@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -85,9 +86,42 @@
     .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
     .custom-scroll::-webkit-scrollbar-track { background: rgba(15,23,42,0.4); }
     .custom-scroll::-webkit-scrollbar-thumb { background: rgba(100,116,139,0.6); border-radius: 999px; }
+
+    /* Mobile Landscape Optimization */
+    #rotate-overlay { display: none; }
+    @media (max-width: 767px) and (orientation: portrait) {
+      #rotate-overlay.active-rotate { display: flex; }
+    }
+    @media (max-height: 520px) and (orientation: landscape) {
+      #gps-banner, #task-panel {
+        width: 13.5rem !important;
+        padding: 0.55rem !important;
+        max-height: 46vh;
+        overflow-y: auto;
+      }
+      #screen-menu > div, #modal-online > div, #modal-pause > div, #modal-age > div {
+        max-height: 94vh;
+        overflow-y: auto;
+        padding: 1rem 1.25rem !important;
+      }
+      .tool-btn { padding: 0.35rem 0.6rem !important; }
+      #drive-left, #drive-right, #drive-up, #drive-down {
+        width: 2.75rem !important;
+        height: 2.75rem !important;
+        font-size: 1rem !important;
+      }
+    }
   </style>
 </head>
 <body>
+  <!-- Mobile Portrait -> Rotate to Landscape Prompt -->
+  <div id="rotate-overlay" class="active-rotate fixed inset-0 z-[60] flex-col items-center justify-center p-6 bg-slate-950/95 backdrop-blur-md text-center">
+    <div class="text-5xl mb-4 animate-pulse">📱🔄</div>
+    <h2 class="text-xl font-black text-white mb-2" data-i18n="rotateTitle">يرجى تدوير الجوال بالعرض</h2>
+    <p class="text-xs text-slate-300 max-w-xs mb-5" data-i18n="rotateDesc">تم ضبط اللعبة للعمل بالوضع الأفقي (بالعرض) على الجوال لتمنحك رؤية واضحة وتحكماً مريحاً.</p>
+    <button id="btn-dismiss-rotate" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-200 cursor-pointer" data-i18n="rotateSkip">متابعة على أي حال</button>
+  </div>
+
   <div id="canvas-container"></div>
 
   <!-- Hover Tooltip in 3D Repair -->
@@ -491,6 +525,9 @@
     const I18N = {
       ar: {
         versionBadge: "محاكاة ثلاثية الأبعاد",
+        rotateTitle: "يرجى تدوير الجوال بالعرض",
+        rotateDesc: "تم ضبط اللعبة للعمل بالوضع الأفقي (بالعرض) على الجوال لتمنحك رؤية واضحة وتحكماً مريحاً.",
+        rotateSkip: "متابعة على أي حال",
         soundLabel: "الصوت",
         menuSubtitle: "قُد شاحنتك في المدينة، تعاون أونلاين، وأصلح المكيفات!",
         ageTitle: "تحديد عمر اللاعب",
@@ -626,6 +663,9 @@
       },
       en: {
         versionBadge: "3D Simulation",
+        rotateTitle: "Rotate Phone to Landscape",
+        rotateDesc: "This game is optimized for horizontal (landscape) mobile play for the best view and controls.",
+        rotateSkip: "Continue anyway",
         soundLabel: "Sound",
         menuSubtitle: "Drive your van, team up online, and fix ACs!",
         ageTitle: "Player Age Setup",
@@ -1093,6 +1133,14 @@
     // ==================== PRO REALISTIC WEB AUDIO ENGINE & MIC ====================
     let audioCtx = null, micStream = null, noiseBuffer = null;
     let engineOsc1 = null, engineOsc2 = null, engineGain = null, engineFilter = null;
+
+    function tryLockLandscape() {
+      try {
+        if (screen.orientation && screen.orientation.lock) {
+          screen.orientation.lock('landscape').catch(() => {});
+        }
+      } catch(e) {}
+    }
 
     function ensureAudio() {
       if (!audioCtx && state.sound) {
@@ -1953,683 +2001,3 @@
         sensorMesh.material.emissive.setHex(0x0284c7);
       }
     }
-
-    // ==================== DIALOGUE, CO-OP & REPAIR FLOW ====================
-    function enterDialogueMode(phase) {
-      vanState.speed = 0;
-      state.mode = phase === 'problem' ? 'dialogue' : 'paid';
-      const t = I18N[state.lang];
-      const jobObj = state.activePhoneJobs[state.activeJobIndex]; const jobText = jobObj ? jobObj[state.lang] : t.jobs[state.activeJobIndex];
-
-      document.getElementById('city-hud').classList.add('hidden');
-      document.getElementById('repair-hud').classList.add('hidden');
-      const bubble = document.getElementById('customer-bubble-wrap');
-      bubble.classList.remove('hidden');
-
-      document.getElementById('bubble-customer-name').textContent = `${jobText.client} (${jobText.district})`;
-      document.getElementById('bubble-mood').textContent = phase === 'problem' ? '🥵' : '🥳';
-      document.getElementById('bubble-message-text').textContent = phase === 'problem' ? jobText.bubbleProblem : jobText.bubbleThanks;
-      document.getElementById('btn-bubble-action').textContent = phase === 'problem' ? t.btnStartRepair : t.btnCollectPay;
-    }
-
-    function startRepairFromDialogue() {
-      document.getElementById('customer-bubble-wrap').classList.add('hidden');
-      playSfx('click');
-      showLoading(I18N[state.lang].loadingRepair, false, () => {
-        state.mode = 'repair';
-        state.repairCamMode = 0; // Default to Repairman POV!
-        targetTheta = 0.08; targetPhi = 1.42; targetDist = 3.1;
-        const job = state.activePhoneJobs[state.activeJobIndex] || JOBS_DEF[state.activeJobIndex];
-        state.coverOpen = false;
-        state.jobCompleted = false;
-        state.freonCharge = 0;
-        state.faultsStatus = {};
-        job.faults.forEach(f => state.faultsStatus[f] = false);
-        dustOverlay.visible = state.faultsStatus.filter === false;
-        document.getElementById('action-progress-wrap').classList.add('hidden');
-        document.getElementById('repair-hud').classList.remove('hidden');
-        renderHUD();
-
-        // In Online Co-op, teammate Omar helps fix 1 extra fault if job has >1 fault!
-        clearTimeout(coopHelpTimer);
-        if (state.isOnline && job.faults.length > 1) {
-          coopHelpTimer = setTimeout(() => {
-            if (state.mode !== 'repair' || state.jobCompleted) return;
-            const unfixed = job.faults.find(f => state.faultsStatus[f] === false);
-            if (unfixed) {
-              state.faultsStatus[unfixed] = true;
-              if (unfixed === 'filter') dustOverlay.visible = false;
-              playSfx('fix');
-              const tI = I18N[state.lang];
-              showToast(`${tI.coopHelped} ${tI.parts[unfixed]}`, 'sky');
-              appendChatMessage('Omar_Tech', `${tI.partFixed} ${tI.parts[unfixed]} 👍`, 'text-sky-300');
-              renderHUD();
-              checkJobCompletion();
-            }
-          }, 6500);
-        }
-      });
-    }
-
-    function collectPaymentAndReturn() {
-      clearTimeout(coopHelpTimer);
-      document.getElementById('customer-bubble-wrap').classList.add('hidden');
-      const job = state.activePhoneJobs[state.activeJobIndex] || JOBS_DEF[state.activeJobIndex];
-      state.money += job.reward;
-      state.rep += job.rep;
-      state.activeJobIndex = null;
-      state.unreadRequests = 1;
-      generateFreshPhoneJobs();
-      saveGame(false);
-      playSfx('win');
-      showToast(`+$${job.reward} • +${job.rep} ⭐`, 'emerald');
-      setTimeout(() => showToast(I18N[state.lang].newPhoneAlert, 'sky'), 1300);
-
-      state.mode = 'city';
-      document.getElementById('city-hud').classList.remove('hidden');
-      renderHUD();
-    }
-
-
-    function updateVanDamageVisuals() {
-      if (!vanBumperMesh || !vanBodyMesh || !vanSmokeGroup) return;
-      const dmg = state.vanDamage / 100;
-      vanBumperMesh.rotation.z = dmg * 0.28;
-      vanBumperMesh.position.y = 0.45 - dmg * 0.12;
-      vanBodyMesh.rotation.z = dmg * 0.07;
-      vanSmokeGroup.visible = state.vanDamage >= 25;
-    }
-
-    function resetRepairCamera() {
-      state.repairCamMode = 0;
-      targetTheta = 0.08; targetPhi = 1.42; targetDist = 3.1;
-      renderHUD();
-    }
-
-    function togglePause(forceState) {
-      if (['boot','age','menu','cutscene'].includes(state.mode)) return;
-      state.paused = forceState !== undefined ? forceState : !state.paused;
-      playSfx('click');
-      if (state.paused) openModal('modal-pause');
-      else closeModal('modal-pause');
-    }
-
-    // ==================== 3D REPAIR INTERACTION ====================
-    function getPartFromEvent(e) {
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(interactables, false);
-      return hits.length > 0 ? hits[0].object.userData.partId : null;
-    }
-
-    function updateHover(e) {
-      const tip = document.getElementById('hover-tooltip');
-      if (state.mode !== 'repair' || state.paused || isDragging || isAnyModalOpen()) {
-        tip.classList.add('hidden');
-        return;
-      }
-      const part = getPartFromEvent(e);
-      if (part) {
-        tip.textContent = I18N[state.lang].parts[part] || part;
-        tip.style.left = (e.clientX + 14) + 'px';
-        tip.style.top = (e.clientY - 12) + 'px';
-        tip.classList.remove('hidden');
-        renderer.domElement.style.cursor = 'pointer';
-      } else {
-        tip.classList.add('hidden');
-        renderer.domElement.style.cursor = 'grab';
-      }
-    }
-
-    function handle3DClick(e) {
-      const part = getPartFromEvent(e);
-      if (!part) return;
-      toolSwing = 0.65;
-      const t = I18N[state.lang];
-      const tool = state.selectedTool;
-
-      if (part === 'cover') {
-        if (tool !== 'screwdriver') {
-          playSfx('error'); showToast(`${t.wrongTool} ${t.tools.screwdriver.name}`, 'amber'); return;
-        }
-        state.coverOpen = !state.coverOpen;
-        playSfx('click'); checkJobCompletion(); return;
-      }
-
-      if (part !== 'freon' && !state.coverOpen) {
-        playSfx('error'); showToast(t.needOpenCover, 'amber'); return;
-      }
-      if (state.faultsStatus[part] !== false) { playSfx('click'); return; }
-
-      const requiredToolMap = { filter: 'brush', fan: 'wrench', pcb: 'multimeter', freon: 'freon', sensor: 'tablet' };
-      const reqTool = requiredToolMap[part];
-      if (tool !== reqTool) {
-        playSfx('error'); showToast(`${t.wrongTool} ${t.tools[reqTool].name}`, 'red'); return;
-      }
-
-      if (part === 'freon') {
-        state.freonCharge += 34;
-        const wrap = document.getElementById('action-progress-wrap');
-        wrap.classList.remove('hidden');
-        document.getElementById('action-progress-label').textContent = t.parts.freon;
-        const pct = Math.min(100, state.freonCharge);
-        document.getElementById('action-progress-val').textContent = pct + '%';
-        document.getElementById('action-progress-bar').style.width = pct + '%';
-        playSfx('freon');
-        if (state.freonCharge < 100) return;
-        setTimeout(() => wrap.classList.add('hidden'), 600);
-      }
-
-      state.faultsStatus[part] = true;
-      if (state.isOnline) broadcastP2P({ type: 'fix', part, name: myPlayerName });
-      if (part === 'filter') dustOverlay.visible = false;
-      playSfx('fix');
-      showToast(`${t.partFixed} ${t.parts[part]}`, 'emerald');
-      renderHUD();
-      checkJobCompletion();
-    }
-
-    function checkJobCompletion() {
-      const allFixed = Object.values(state.faultsStatus).every(v => v === true);
-      if (allFixed && !state.jobCompleted) {
-        if (state.coverOpen) {
-          showToast(I18N[state.lang].needCloseCover, 'sky');
-          return;
-        }
-        state.jobCompleted = true;
-        playSfx('win');
-        setTimeout(() => enterDialogueMode('paid'), 1200);
-      }
-    }
-
-    // ==================== LOADING SCREEN ====================
-    let tipInterval = null;
-    function showLoading(statusText, useBootTips, onDone) {
-      if (typeof useBootTips === 'function') { onDone = useBootTips; useBootTips = false; }
-      const scr = document.getElementById('screen-loading');
-      const bar = document.getElementById('loading-bar');
-      document.getElementById('loading-status').textContent = statusText;
-      bar.style.width = '0%';
-      scr.classList.remove('hidden');
-      scr.classList.add('flex');
-
-      const tips = useBootTips ? I18N[state.lang].bootTips : I18N[state.lang].tips;
-      let tipIdx = 0;
-      document.getElementById('loading-tip-text').textContent = tips[tipIdx];
-      clearInterval(tipInterval);
-      tipInterval = setInterval(() => {
-        tipIdx = (tipIdx + 1) % tips.length;
-        document.getElementById('loading-tip-text').textContent = tips[tipIdx];
-      }, 1150);
-
-      let prog = 0;
-      const timer = setInterval(() => {
-        prog += Math.floor(Math.random() * 20) + 15;
-        if (prog >= 100) {
-          bar.style.width = '100%';
-          clearInterval(timer);
-          clearInterval(tipInterval);
-          setTimeout(() => {
-            scr.classList.add('hidden');
-            scr.classList.remove('flex');
-            onDone();
-          }, 260);
-        } else {
-          bar.style.width = prog + '%';
-        }
-      }, 200);
-    }
-
-    // ==================== CHAT & UI RENDERING ====================
-    function appendChatMessage(sender, msg, colorClass='text-white') {
-      const box = document.getElementById('chat-messages');
-      const row = document.createElement('div');
-      row.className = 'bg-slate-900/70 rounded-lg px-2 py-1';
-      row.innerHTML = `<span class="font-black ${colorClass}">${sender}:</span> <span class="text-slate-200"></span>`;
-      row.querySelector('span:last-child').textContent = msg;
-      box.appendChild(row);
-      box.scrollTop = box.scrollHeight;
-    }
-
-    function applyLanguage(lang) {
-      state.lang = lang;
-      document.documentElement.lang = lang;
-      document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-      const t = I18N[lang];
-      document.querySelectorAll('[data-i18n]').forEach(el => {
-        const key = el.getAttribute('data-i18n');
-        if (t[key]) el.textContent = t[key];
-      });
-      updateGraphicsButtons();
-      if (!['boot','age','menu'].includes(state.mode)) renderHUD();
-      if (!document.getElementById('modal-shop').classList.contains('hidden')) renderShop();
-      if (!document.getElementById('modal-phone').classList.contains('hidden')) renderPhoneJobs();
-    }
-
-    function updateGraphicsButtons() {
-      const t = I18N[state.lang];
-      const map = { low: t.gfxLow, medium: t.gfxMed, high: t.gfxHigh };
-      document.getElementById('gfx-current-badge').textContent = map[state.gfx];
-      document.querySelectorAll('.gfx-btn').forEach(btn => {
-        const active = btn.dataset.gfx === state.gfx;
-        btn.className = `gfx-btn py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition ${
-          active ? 'bg-sky-500 text-slate-950 border-sky-400' : 'border-slate-600/60 bg-slate-800/70 text-slate-200 hover:bg-slate-700'
-        }`;
-      });
-    }
-
-    function refreshMainMenuButtons() {
-      const contBtn = document.getElementById('btn-continue');
-      if (state.storySeen) contBtn.classList.remove('hidden');
-      else contBtn.classList.add('hidden');
-    }
-
-    function renderHUD() {
-      const t = I18N[state.lang];
-      document.getElementById('hud-money').textContent = `$${state.money}`;
-      document.getElementById('hud-rep').textContent = state.rep;
-      const hp = Math.max(15, 100 - state.vanDamage);
-      const hpEl = document.getElementById('van-hp-text');
-      const fixBtn = document.getElementById('btn-fix-van');
-      if (hpEl) hpEl.textContent = hp + '%';
-      if (fixBtn) fixBtn.classList.toggle('hidden', state.vanDamage === 0);
-
-      document.getElementById('mic-icon').textContent = state.micOn ? '🎙️' : '🔇';
-      document.getElementById('mic-status').textContent = state.micOn ? t.micOn : t.micOff;
-      document.getElementById('btn-mic-toggle').classList.toggle('border-emerald-400', state.micOn);
-
-      const camLabel = document.getElementById('cam-mode-label');
-      if (state.mode === 'repair') {
-        camLabel.textContent = [t.camRepairTech, t.camRepairFront, t.camRepairSide][state.repairCamMode];
-      } else {
-        camLabel.textContent = [t.camChase, t.camHood, t.camTop][state.cityCamMode];
-      }
-
-      const badge = document.getElementById('phone-badge');
-      if (state.unreadRequests > 0 && state.activeJobIndex === null) {
-        badge.textContent = state.unreadRequests; badge.classList.remove('hidden');
-      } else badge.classList.add('hidden');
-
-      if (state.activeJobIndex === null) {
-        document.getElementById('gps-status-text').textContent = t.gpsOpenPhone;
-        document.getElementById('gps-dist-text').textContent = '';
-      } else {
-        const jObj = state.activePhoneJobs[state.activeJobIndex];
-        const jText = jObj ? jObj[state.lang] : t.jobs[state.activeJobIndex];
-        document.getElementById('gps-status-text').textContent = `${t.gpsDriveTo} ${jText.client} (${jText.district})`;
-      }
-
-      if (state.mode === 'repair' && state.activeJobIndex !== null) {
-        const job = JOBS_DEF[state.activeJobIndex];
-        const jobObj = state.activePhoneJobs[state.activeJobIndex]; const jobText = jobObj ? jobObj[state.lang] : t.jobs[state.activeJobIndex];
-        document.getElementById('job-title-hud').textContent = jobText.title;
-        document.getElementById('job-reward-hud').textContent = `+$${job.reward} • ${jobText.tier}`;
-
-        document.getElementById('faults-list').innerHTML = job.faults.map(f => {
-          const done = state.faultsStatus[f] === true;
-          return `
-            <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg ${done ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800/75 text-slate-200'}">
-              <span class="font-semibold">${t.parts[f]}</span>
-              <span>${done ? '✅' : '⚠️'}</span>
-            </div>
-          `;
-        }).join('');
-
-        const dock = document.getElementById('tools-dock');
-        dock.innerHTML = TOOLS_DEF.map(tool => {
-          const owned = state.ownedTools.includes(tool.id);
-          const active = state.selectedTool === tool.id;
-          return `
-            <button data-tool="${tool.id}" ${!owned ? 'disabled' : ''}
-              class="tool-btn shrink-0 flex flex-col items-center justify-center px-3 py-2 rounded-xl border ${
-                !owned ? 'opacity-40 border-slate-700 bg-slate-900/60 cursor-not-allowed' :
-                active ? 'active text-white cursor-pointer' : 'border-slate-700/80 bg-slate-800/70 text-slate-200 hover:bg-slate-700/80 cursor-pointer'
-              }">
-              <span class="text-xl mb-0.5">${owned ? tool.icon : '🔒'}</span>
-              <span class="text-[10px] font-bold whitespace-nowrap">${t.tools[tool.id].name}</span>
-            </button>
-          `;
-        }).join('');
-
-        dock.querySelectorAll('[data-tool]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const id = btn.dataset.tool;
-            if (!state.ownedTools.includes(id)) return;
-            state.selectedTool = id; playSfx('click'); renderHUD();
-          });
-        });
-      }
-    }
-
-    function renderPhoneJobs() {
-      const t = I18N[state.lang];
-      state.unreadRequests = 0; renderHUD();
-      const list = document.getElementById('phone-jobs-list');
-      if (!state.activePhoneJobs.length) generateFreshPhoneJobs();
-      list.innerHTML = state.activePhoneJobs.map((job, idx) => {
-        const info = job[state.lang];
-        const missing = job.reqTools.filter(rt => !state.ownedTools.includes(rt));
-        const locked = missing.length > 0;
-        const isCurrent = state.activeJobIndex === idx;
-
-        return `
-          <div class="rounded-2xl p-3.5 bg-slate-800/85 border ${isCurrent ? 'border-sky-400' : 'border-slate-700'} flex flex-col gap-2">
-            <div class="flex items-center justify-between">
-              <span class="font-black text-white text-xs">${info.client} • ${info.district}</span>
-              <span class="text-xs font-black text-emerald-300">+$${job.reward}</span>
-            </div>
-            <div class="bg-slate-900/80 rounded-xl p-2.5 text-[11px] text-slate-200 leading-relaxed border border-slate-700/60">
-              "${info.phoneMsg}"
-            </div>
-            ${locked ? `<div class="text-[10px] text-rose-300 font-bold">🔒 ${t.lockedNeed} ${missing.map(m => t.tools[m].name).join('، ')}</div>` : ''}
-            <button data-pjob="${idx}" ${locked ? 'disabled' : ''}
-              class="w-full py-2 rounded-xl text-xs font-black transition ${
-                locked ? 'bg-slate-700 text-slate-500 cursor-not-allowed' :
-                isCurrent ? 'bg-sky-500/25 text-sky-200 border border-sky-400/50 cursor-default' :
-                'bg-sky-500 hover:bg-sky-400 text-slate-950 cursor-pointer'
-              }">
-              ${isCurrent ? t.activeJob : t.acceptJob}
-            </button>
-          </div>
-        `;
-      }).join('');
-
-      list.querySelectorAll('[data-pjob]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const idx = parseInt(btn.dataset.pjob, 10);
-          state.activeJobIndex = idx;
-          saveGame(false); playSfx('click'); closeModal('modal-phone');
-          if (state.mode !== 'city') {
-            document.getElementById('customer-bubble-wrap').classList.add('hidden');
-            document.getElementById('repair-hud').classList.add('hidden');
-            document.getElementById('city-hud').classList.remove('hidden');
-            state.mode = 'city';
-          }
-          renderHUD();
-        });
-      });
-    }
-
-    function renderShop() {
-      const t = I18N[state.lang];
-      const grid = document.getElementById('shop-grid');
-      grid.innerHTML = TOOLS_DEF.map(tool => {
-        const owned = state.ownedTools.includes(tool.id);
-        const info = t.tools[tool.id];
-        const canBuy = !owned && state.money >= tool.price;
-        return `
-          <div class="glass-light rounded-2xl p-4 flex flex-col justify-between gap-3 border ${owned ? 'border-emerald-400/35' : 'border-slate-700'}">
-            <div class="flex items-start gap-3">
-              <div class="w-12 h-12 rounded-xl bg-slate-800 flex items-center justify-center text-2xl shrink-0">${tool.icon}</div>
-              <div>
-                <div class="font-extrabold text-white text-sm">${info.name}</div>
-                <p class="text-xs text-slate-300 mt-0.5 leading-relaxed">${info.desc}</p>
-              </div>
-            </div>
-            <button data-buy="${tool.id}" ${owned ? 'disabled' : ''}
-              class="w-full py-2 rounded-xl text-xs font-black transition ${
-                owned ? 'bg-emerald-500/20 text-emerald-300 cursor-default' :
-                canBuy ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer' :
-                'bg-slate-700 text-slate-400 cursor-pointer'
-              }">
-              ${owned ? t.owned : `${t.buyFor} $${tool.price}`}
-            </button>
-          </div>
-        `;
-      }).join('');
-
-      grid.querySelectorAll('[data-buy]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const id = btn.dataset.buy;
-          const tool = TOOLS_DEF.find(x => x.id === id);
-          if (!tool || state.ownedTools.includes(id)) return;
-          if (state.money < tool.price) { playSfx('error'); showToast(t.notEnoughMoney, 'red'); return; }
-          state.money -= tool.price;
-          state.ownedTools.push(id);
-          state.selectedTool = id;
-          generateFreshPhoneJobs(); saveGame(false); playSfx('buy');
-          showToast(`${t.boughtTool} ${t.tools[id].name}`, 'emerald');
-          renderShop(); renderHUD();
-        });
-      });
-    }
-
-    // ==================== HELPERS & EVENTS ====================
-    function openModal(id) {
-      const el = document.getElementById(id);
-      el.classList.remove('hidden'); el.classList.add('flex');
-    }
-    function closeModal(id) {
-      const el = document.getElementById(id);
-      el.classList.add('hidden'); el.classList.remove('flex');
-    }
-    function isAnyModalOpen() {
-      return ['modal-age','screen-menu','modal-online','screen-loading','modal-pause','modal-phone','modal-shop']
-        .some(id => !document.getElementById(id).classList.contains('hidden'));
-    }
-
-    function showToast(msg, color='sky') {
-      const box = document.getElementById('toast-box');
-      const div = document.createElement('div');
-      const colors = {
-        sky: 'border-sky-400/50 text-sky-200',
-        emerald: 'border-emerald-400/50 text-emerald-200',
-        amber: 'border-amber-400/50 text-amber-200',
-        red: 'border-rose-400/50 text-rose-200'
-      };
-      div.className = `px-4 py-2 rounded-xl glass border ${colors[color] || colors.sky} text-xs sm:text-sm font-bold shadow-xl transition-all`;
-      div.textContent = msg;
-      box.appendChild(div);
-      setTimeout(() => { div.style.opacity = '0'; setTimeout(() => div.remove(), 250); }, 2300);
-    }
-
-    function bindHoldButton(id, keyName) {
-      const el = document.getElementById(id);
-      const setTrue = (e) => { e.preventDefault(); ensureAudio(); keys[keyName] = true; };
-      const setFalse = (e) => { if (e && e.cancelable) e.preventDefault(); keys[keyName] = false; };
-      el.addEventListener('pointerdown', setTrue);
-      el.addEventListener('pointerup', setFalse);
-      el.addEventListener('pointerleave', setFalse);
-      el.addEventListener('pointercancel', setFalse);
-      el.addEventListener('touchstart', setTrue, { passive: false });
-      el.addEventListener('touchend', setFalse, { passive: false });
-      el.addEventListener('touchcancel', setFalse, { passive: false });
-    }
-
-    window.addEventListener('load', () => {
-      loadSaveData();
-      generateFreshPhoneJobs();
-      init3D();
-      applyLanguage(state.lang);
-      refreshMainMenuButtons();
-      document.getElementById('sound-icon-menu').textContent = state.sound ? '🔊' : '🔇';
-      document.getElementById('sound-icon-pause').textContent = state.sound ? '🔊' : '🔇';
-
-      // 1. Initial Boot Loading Screen with new tips -> then Age Setup (once) -> Main Menu
-      showLoading(I18N[state.lang].loadingBoot, true, () => {
-        if (!state.playerAge) {
-          state.mode = 'age';
-          openModal('modal-age');
-        } else {
-          state.mode = 'menu';
-          openModal('screen-menu');
-        }
-      });
-
-      // Age Modal Events
-      const ageSlider = document.getElementById('age-slider');
-      const ageDisplay = document.getElementById('age-display');
-      ageSlider.addEventListener('input', () => { ageDisplay.textContent = ageSlider.value; });
-      document.querySelectorAll('.age-preset').forEach(btn => {
-        btn.addEventListener('click', () => {
-          ageSlider.value = btn.dataset.age;
-          ageDisplay.textContent = btn.dataset.age;
-        });
-      });
-      document.getElementById('btn-age-confirm').addEventListener('click', () => {
-        state.playerAge = parseInt(ageSlider.value, 10);
-        writePersist(AGE_KEY, String(state.playerAge));
-        playSfx('buy');
-        closeModal('modal-age');
-        state.mode = 'menu';
-        openModal('screen-menu');
-      });
-
-      // Language & Sound
-      document.getElementById('btn-menu-lang').addEventListener('click', () => {
-        playSfx('click'); applyLanguage(state.lang === 'ar' ? 'en' : 'ar'); saveGame(false);
-      });
-      document.getElementById('btn-pause-lang').addEventListener('click', () => {
-        playSfx('click'); applyLanguage(state.lang === 'ar' ? 'en' : 'ar'); saveGame(false);
-      });
-      const toggleSound = () => {
-        state.sound = !state.sound;
-        const icon = state.sound ? '🔊' : '🔇';
-        document.getElementById('sound-icon-menu').textContent = icon;
-        document.getElementById('sound-icon-pause').textContent = icon;
-        if (state.sound) playSfx('click');
-        saveGame(false);
-      };
-      document.getElementById('btn-menu-sound').addEventListener('click', toggleSound);
-      document.getElementById('btn-pause-sound').addEventListener('click', toggleSound);
-
-      document.querySelectorAll('.gfx-btn').forEach(btn => {
-        btn.addEventListener('click', () => { playSfx('click'); applyGraphicsSettings(btn.dataset.gfx); saveGame(false); });
-      });
-
-      // Main Menu Mode Buttons
-      document.getElementById('btn-continue').addEventListener('click', () => {
-        ensureAudio(); playSfx('click'); state.isOnline = false;
-        showLoading(I18N[state.lang].loadingStart, false, () => enterCityGameplay(false));
-      });
-      document.getElementById('btn-new-game').addEventListener('click', () => {
-        ensureAudio(); playSfx('click'); state.isOnline = false;
-        resetProgressForNewGame();
-        showLoading(I18N[state.lang].loadingStart, false, () => startCutscene());
-      });
-      document.getElementById('btn-online-mode').addEventListener('click', () => {
-        ensureAudio(); playSfx('click'); openModal('modal-online');
-      });
-      document.getElementById('btn-close-online').addEventListener('click', () => closeModal('modal-online'));
-      document.getElementById('btn-host-room').addEventListener('click', hostOnlineRoom);
-      document.getElementById('btn-join-room').addEventListener('click', joinOnlineRoom);
-      document.getElementById('btn-copy-code').addEventListener('click', () => {
-        const code = document.getElementById('online-room-code').textContent;
-        if (navigator.clipboard) navigator.clipboard.writeText(code).catch(()=>{});
-        else { const ta = document.createElement('textarea'); ta.value = code; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
-        showToast(state.lang === 'ar' ? 'تم نسخ كود الغرفة!' : 'Room code copied!', 'sky');
-      });
-      document.getElementById('btn-start-online').addEventListener('click', () => {
-        playSfx('buy'); closeModal('modal-online'); state.isOnline = true;
-        appendChatMessage('Omar_Tech', state.lang === 'ar' ? 'أهلاً! مستعد نصلح مكيفات المدينة سوا 🚐' : 'Hey! Ready to fix ACs together 🚐', 'text-sky-300');
-        showLoading(I18N[state.lang].loadingStart, false, () => enterCityGameplay(true));
-      });
-
-      document.getElementById('btn-cutscene-skip').addEventListener('click', () => { playSfx('click'); endCutscene(); });
-
-      // Pause Menu Events
-      document.getElementById('btn-pause').addEventListener('click', () => togglePause(true));
-      document.getElementById('btn-pause-resume').addEventListener('click', () => togglePause(false));
-      document.getElementById('btn-pause-save').addEventListener('click', () => saveGame(true));
-      document.getElementById('btn-pause-exit').addEventListener('click', () => {
-        clearTimeout(coopHelpTimer);
-        saveGame(false);
-        state.paused = false; closeModal('modal-pause'); state.mode = 'menu';
-        document.getElementById('customer-bubble-wrap').classList.add('hidden');
-        document.getElementById('screen-hud').classList.add('hidden');
-        openModal('screen-menu');
-        refreshMainMenuButtons();
-      });
-
-      // Mic & Chat
-      document.getElementById('btn-mic-toggle').addEventListener('click', toggleMic);
-      document.getElementById('btn-chat-toggle').addEventListener('click', () => {
-        playSfx('click');
-        const box = document.getElementById('coop-chat-box');
-        box.classList.toggle('hidden'); box.classList.toggle('flex');
-      });
-      document.getElementById('btn-chat-close').addEventListener('click', () => {
-        document.getElementById('coop-chat-box').classList.add('hidden');
-        document.getElementById('coop-chat-box').classList.remove('flex');
-      });
-      document.getElementById('chat-form').addEventListener('submit', (e) => {
-        e.preventDefault();
-        const inp = document.getElementById('chat-input');
-        const txt = inp.value.trim();
-        if (!txt) return;
-        appendChatMessage(myPlayerName || (state.lang === 'ar' ? 'أنت' : 'You'), txt, 'text-emerald-300');
-        inp.value = '';
-        playSfx('click');
-        if (p2pConns.length > 0) {
-          broadcastP2P({ type: 'chat', name: myPlayerName, text: txt });
-        } else {
-          setTimeout(() => {
-            const reply = state.lang === 'ar' ? 'تم! أنا قريب من الحي وسأساعدك 👍' : 'Copy that! Heading over to help 👍';
-            appendChatMessage('Lina_Cool', reply, 'text-amber-300');
-          }, 900);
-        }
-      });
-
-      // Camera & HUD Buttons
-      document.getElementById('btn-cam-mode').addEventListener('click', cycleCameraPerspective);
-      document.getElementById('btn-fix-van').addEventListener('click', () => {
-        if (state.money < 15) { playSfx('error'); showToast(I18N[state.lang].notEnoughMoney, 'red'); return; }
-        state.money -= 15;
-        state.vanDamage = 0;
-        updateVanDamageVisuals();
-        playSfx('fix');
-        showToast(I18N[state.lang].vanRepaired, 'emerald');
-        renderHUD();
-      });
-      document.getElementById('btn-cam-reset').addEventListener('click', () => { playSfx('click'); resetRepairCamera(); });
-      document.getElementById('btn-open-phone').addEventListener('click', () => { playSfx('click'); renderPhoneJobs(); openModal('modal-phone'); });
-      document.getElementById('btn-close-phone').addEventListener('click', () => closeModal('modal-phone'));
-      document.getElementById('btn-open-shop').addEventListener('click', () => { playSfx('click'); renderShop(); openModal('modal-shop'); });
-      document.getElementById('btn-close-shop').addEventListener('click', () => closeModal('modal-shop'));
-
-      document.getElementById('btn-bubble-action').addEventListener('click', () => {
-        if (state.mode === 'dialogue') startRepairFromDialogue();
-        else if (state.mode === 'paid') collectPaymentAndReturn();
-      });
-
-      bindHoldButton('drive-up', 'up');
-      bindHoldButton('drive-down', 'down');
-      bindHoldButton('drive-left', 'left');
-      bindHoldButton('drive-right', 'right');
-      document.getElementById('rep-rot-l').addEventListener('click', () => { targetTheta -= 0.4; });
-      document.getElementById('rep-rot-r').addEventListener('click', () => { targetTheta += 0.4; });
-      document.getElementById('rep-zoom-in').addEventListener('click', () => { targetDist = Math.max(2.6, targetDist - 0.6); });
-      document.getElementById('rep-zoom-out').addEventListener('click', () => { targetDist = Math.min(9.5, targetDist + 0.6); });
-
-      window.addEventListener('keydown', (e) => {
-        if (document.activeElement === document.getElementById('chat-input')) return;
-        const k = e.key.toLowerCase();
-        if (e.key === 'Escape') { togglePause(); return; }
-        if (k === 'c' && !isAnyModalOpen() && (state.mode === 'city' || state.mode === 'repair')) {
-          cycleCameraPerspective(); return;
-        }
-        if (k === 'w' || e.key === 'ArrowUp') keys.up = true;
-        if (k === 's' || e.key === 'ArrowDown') keys.down = true;
-        if (k === 'a' || e.key === 'ArrowLeft') keys.left = true;
-        if (k === 'd' || e.key === 'ArrowRight') keys.right = true;
-
-        if (state.mode === 'repair' && !state.paused && !isAnyModalOpen()) {
-          const tool = TOOLS_DEF.find(t => t.key === e.key);
-          if (tool && state.ownedTools.includes(tool.id)) {
-            state.selectedTool = tool.id; playSfx('click'); renderHUD();
-          }
-        }
-      });
-      window.addEventListener('keyup', (e) => {
-        const k = e.key.toLowerCase();
-        if (k === 'w' || e.key === 'ArrowUp') keys.up = false;
-        if (k === 's' || e.key === 'ArrowDown') keys.down = false;
-        if (k === 'a' || e.key === 'ArrowLeft') keys.left = false;
-        if (k === 'd' || e.key === 'ArrowRight') keys.right = false;
-      });
-    });
-  </script>
-</body>
-</html>
